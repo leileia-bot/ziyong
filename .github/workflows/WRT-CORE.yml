@@ -339,6 +339,10 @@ jobs:
           echo "闭环后 kmod 内建: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config)"
           echo "闭环后 kmod 独立: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
 
+          # 包名层早阻断：闭环后 .config 选中 kmod 与基准表双向差分，不符 exit 1
+          KMOD_CFG=.config KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" KMOD_ONLY=pkg \
+            python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
+
       - name: 配置冲突筛查（仅 TEST）
         if: ${{ inputs.WRT_TEST }}
         run: |
@@ -566,6 +570,10 @@ jobs:
 
           echo "收集内核 .ko: $(wc -l < "$OUT/ko.list" 2>/dev/null || echo 0) 个；ko-depends: $(wc -l < "$OUT/ko-depends.txt" 2>/dev/null || echo 0)"
           python3 "${{ github.workspace }}/Scripts/kmod-audit.py" "$OUT"
+
+          # 三表强校验：产物实测清单（.config / modules.builtin / ko.list）vs 基准表，不符 exit 1 阻断
+          KMOD_CFG=.config KMOD_OUT="$OUT" KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" \
+            python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
 
       - name: 上传 kmod 依赖表
         if: ${{ !inputs.WRT_TEST }}

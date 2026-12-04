@@ -114,8 +114,8 @@ Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快�
 
 ## 脚本接入说明
 
-- **编译核心自动调用**：`kmod-allmods.py`（候选 kmod 展开 `=m`）、`kmod-closure.py`（包级闭环，按 `KMOD_WIFI` 跳过 NoWiFi 无线命根断言）、`kmod-exports.py`（反提外置模块导出符号）、`kmod-audit.py`（三路 .ko 对账）。
-- **离线复核，不挂自动流程**：`kmod-screen.py`（依赖图筛查）、`kmod-verify.py`（三表强校验）、`kmod-symbol-audit.py`（符号级对账）。
+- **编译核心自动调用**：`kmod-allmods.py`（候选 kmod 展开 `=m`）、`kmod-closure.py`（包级闭环，按 `KMOD_WIFI` 跳过 NoWiFi 无线命根断言）、`kmod-exports.py`（反提外置模块导出符号）、`kmod-audit.py`（三路 .ko 对账）、`kmod-verify-artifacts.py`（产物实测三表强校验，不符 exit 1 阻断；NO 豁免无线族）。
+- **离线复核，不挂自动流程**：`kmod-screen.py`（依赖图筛查）、`kmod-verify.py`（.mk 反推口径三表复核）、`kmod-symbol-audit.py`（符号级对账）。
 - 两层依赖口径、四张基准表、数据流与离线复跑命令见 `Config/kmod-audit-guide.md`。
 
 ## 注意事项与已知项

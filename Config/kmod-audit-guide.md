@@ -47,7 +47,8 @@ kmod 依赖分两层，包级脚本看不到符号级边，必须分别兜：
 | `kmod-screen.py` | 包级正反向依赖图筛查：建图 → 保护根正向闭包标必留 → 反向校验；分必留 / 可剔 / 存疑（存疑一律保留） | 全部 KernelPackage DEPENDS | 只读报表（`--apply` 才回写） | ⏸ 离线复核 |
 | `kmod-audit.py` | 三路 .ko 清单对账：A 源码树 / B 安装树 / C 产物树；按 basename 去重，报交集差集 | `ko.A/B/C.list`、`ko.list` | `audit/ko-audit.txt` | ✅ WRT-CORE 调用 |
 | `kmod-exports.py` | 落表反提：从产物集 .ko 用 readelf 提本模块定义型 GLOBAL 导出符号，并入 `Module.symvers`；外置 backports 模块（cfg80211/mac80211/ath11k/qmi_helpers/michael-mic/compat）导出符号未必落进可汇总的 symvers，由此补齐；同 basename 多副本取符号并集，避开 strip 副本 | `ko.list` | 补充 symvers 行并入 `Module.symvers` | ✅ WRT-CORE 调用 |
-| `kmod-verify.py` | 三表强校验：包名层 / 内建层 / 独立层，与基准表差分；多余 + / 缺失 -；不一致退出 1 | `.config`、`.mk` FILES、三张基准表 | 校验报表 | ⏸ 离线复核 |
+| `kmod-verify.py` | 三表强校验（离线 .mk 反推口径）：包名层 / 内建层 / 独立层，按 `.mk` FILES 反推 ko 名与基准表差分；多余 + / 缺失 -；不一致退出 1 | `.config`、`.mk` FILES、三张基准表 | 校验报表 | ⏸ 离线复核 |
+| `kmod-verify-artifacts.py` | 三表强校验（**产物实测口径，CI 阻断**）：直接对落表采集的 `.config` / `modules.builtin` / `ko.list` 与基准表差分，不依赖 .mk 反推；双向严格，NO 变体豁免 YES 独有无线族；不一致退出 1 | `.config`、`modules.builtin`、`ko.list`、三张基准表 | 不符即 exit 1 阻断发版 | ✅ WRT-CORE 调用 |
 | `kmod-symbol-audit.py` | 符号级隐式边对账：扫 .ko 未定义符号，对照 Module.symvers 分四类；写 `audit/symbol-audit.{txt,json}` | `Module.symvers`、`mods.tar.gz`、`ko.list`、`target_kmod.txt` | 符号对账报表 | ⏸ 离线复核 |
 
 ### NoWiFi 适配
@@ -67,11 +68,12 @@ kmod 依赖分两层，包级脚本看不到符号级边，必须分别兜：
 4. `ko.list` = build_dir + staging_dir 全部 .ko（剔 README 占位）；打包 `mods.tar.gz`；按 `modinfo -F depends` 出 `ko-depends.txt`。
 5. 调 `kmod-exports.py` 从产物集 .ko 反提本模块导出符号并入 `Module.symvers`（补齐外置 backports 模块未被 symvers 采集的导出边），再 `sort -u`。
 6. 调 `kmod-audit.py` 出三路对账。
-7. 产物进 `kmod-deps-<run_id>-<config>` artifact（保留 30 天）。
+7. 调 `kmod-verify-artifacts.py` 三表强校验：`.config` 包名层 / `modules.builtin` 内建层 / `ko.list` 独立层与基准表双向差分，不符 exit 1 阻断发版；NO 变体豁免 YES 独有无线族。
+8. 产物进 `kmod-deps-<run_id>-<config>` artifact（保留 30 天）。
 
 离线复核（编译结束、取回 artifact 后）：
 
-- 包级：`kmod-screen.py` 出正反向图报表；`kmod-verify.py` 对三张基准表强校验。
+- 包级：`kmod-screen.py` 出正反向图报表；`kmod-verify.py`（.mk 反推口径）对三张基准表复核。
 - 符号级：`kmod-symbol-audit.py <OUT>` 扫符号边；`--strict` 存在 dropped / 高危 unresolved 时退出 1。
 
 ## 5. 已复核结论（上轮 run 46205455978，固件 b61c76d）

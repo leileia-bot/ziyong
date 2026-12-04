@@ -28,7 +28,16 @@ kmod-verify.py — 目标集合双表（包名层 + 内建/独立模块层）强
 import re, glob, os, sys
 
 CFG = os.environ.get('KMOD_CFG', '.config')
-MK_GLOB = os.environ.get('KMOD_MK_GLOB', 'package/kernel/linux/modules/*.mk')
+# 多个 glob 冒号分隔；默认覆盖内核模块目录、mac80211 无线栈与平台包 Makefile
+MK_GLOBS = os.environ.get(
+    'KMOD_MK_GLOB',
+    ':'.join([
+        'package/kernel/linux/modules/*.mk',
+        'package/kernel/mac80211/*.mk',
+        'package/kernel/mac80211/Makefile',
+        'package/kernel/*/Makefile',
+    ]),
+)
 CONF_DIR = os.environ.get('KMOD_DIR', 'Config')
 WIFI_MODE = os.environ.get('KMOD_WIFI', 'yes')
 
@@ -97,7 +106,10 @@ def diff(name, baseline, current):
 
 
 def main():
-    files = sorted(glob.glob(MK_GLOB))
+    files = []
+    for g in MK_GLOBS.split(':'):
+        files += sorted(glob.glob(g))
+    files = sorted(set(files))
     pkg_ko = parse_pkg_ko(files)
     sel = load_selected(CFG)
     sel_k = {k: v for k, v in sel.items() if k.startswith('kmod-')}

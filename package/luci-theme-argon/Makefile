@@ -38,7 +38,11 @@ define Package/luci-theme-argon/install
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(CURDIR)/usr/libexec/argon-traffic-sampler $(1)/usr/libexec/argon-traffic-sampler
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
-	for f in $(CURDIR)/usr/libexec/rpcd/*; do $(INSTALL_BIN) $$f $(1)/usr/libexec/rpcd/; done
+	$(INSTALL_BIN) $(CURDIR)/usr/libexec/rpcd/luci.argon $(1)/usr/libexec/rpcd/luci.argon
+	$(INSTALL_BIN) $(CURDIR)/usr/libexec/rpcd/luci.argon_appearance $(1)/usr/libexec/rpcd/luci.argon_appearance
+	$(INSTALL_BIN) $(CURDIR)/usr/libexec/rpcd/luci.argon_branding $(1)/usr/libexec/rpcd/luci.argon_branding
+	$(INSTALL_BIN) $(CURDIR)/usr/libexec/rpcd/luci.argon_update $(1)/usr/libexec/rpcd/luci.argon_update
+	$(INSTALL_BIN) $(CURDIR)/usr/libexec/rpcd/luci.argon_wallpaper $(1)/usr/libexec/rpcd/luci.argon_wallpaper
 endef
 
 $(eval $(call BuildPackage,luci-theme-argon))

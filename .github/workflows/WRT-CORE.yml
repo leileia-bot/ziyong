@@ -264,9 +264,14 @@ jobs:
           cut_extra
           trim_uncommon
 
-          # 无线提供者必须内建 =y（defconfig 可能把可选提供者置 =m；压回内建，避免固件缺 wpa_supplicant/hostapd）
-          sed -i 's/^CONFIG_PACKAGE_wpad-openssl=m$/CONFIG_PACKAGE_wpad-openssl=y/' .config
-          grep -q '^CONFIG_PACKAGE_wpad-openssl=y' .config || echo 'CONFIG_PACKAGE_wpad-openssl=y' >> .config
+          if [ "$WIFI_MODE" != "no" ]; then
+            # YES 变体：无线提供者必须内建 =y（defconfig 可能把可选提供者置 =m；压回内建，避免固件缺 wpa_supplicant/hostapd）
+            sed -i 's/^CONFIG_PACKAGE_wpad-openssl=m$/CONFIG_PACKAGE_wpad-openssl=y/' .config
+            grep -q '^CONFIG_PACKAGE_wpad-openssl=y' .config || echo 'CONFIG_PACKAGE_wpad-openssl=y' >> .config
+          else
+            # NO 变体：不带 AP/STA 提供者本体（hostapd-common 公共库保留）
+            sed -i 's/^CONFIG_PACKAGE_wpad-openssl=[ym]$/# CONFIG_PACKAGE_wpad-openssl is not set/' .config
+          fi
 
           echo "选中 kmod (y): $(grep -c '^CONFIG_PACKAGE_kmod.*=y' .config)"
           echo "模块 kmod (m): $(grep -c '^CONFIG_PACKAGE_kmod.*=m' .config)"
@@ -318,6 +323,8 @@ jobs:
               grep -q "^CONFIG_PACKAGE_$p=y" .config && { echo "失败: NoWiFi 残留无线族 $p"; exit 1; }
             done
             echo "OK: NoWiFi 无线族无残留"
+            grep -q "^CONFIG_PACKAGE_wpad-openssl=[ym]" .config && { echo "失败: NoWiFi 残留无线提供者 wpad-openssl"; exit 1; }
+            echo "OK: NoWiFi 无 wpad 提供者残留"
           else
             echo "==== WiFi 路径检查 ===="
             grep -E "^CONFIG_PACKAGE_kmod-ath11k=y|^CONFIG_PACKAGE_kmod-ath11k-ahb=y|^CONFIG_PACKAGE_ipq-wifi-jdcloud_re-ss-01=y|^CONFIG_ATH11K_NSS_WIFI is not set" .config || echo "警告: 公共 WiFi 路径不全（命根包由闭环脚本硬断言兜底）"

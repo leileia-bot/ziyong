@@ -80,9 +80,12 @@ def read_lines(path, strip_ko=False):
     return out
 
 
-def diff(name, baseline, current):
-    extra = sorted(current - baseline)
-    missing = sorted(baseline - current)
+def diff(name, baseline, current, ignore=frozenset()):
+    # 豁免项两边都不算：既不算缺失，也不算多余。
+    # 只从基准里减掉是不够的——若该件在 NO 里因为内核/defconfig 差异仍然存在，
+    # 会被当成「多余」误阻断，而它本来就在可变范围内。
+    extra = sorted(current - baseline - ignore)
+    missing = sorted(baseline - current - ignore)
     print(f'--- {name}：基准 {len(baseline)} / 当前 {len(current)}')
     if extra:
         print(f'  + 多余（当前有、基准无）{len(extra)}:')
@@ -103,23 +106,27 @@ def main():
     base_builtin = read_baseline('target_builtin.txt')
     base_module = read_baseline('target_module.txt')
 
+    ign_pkg = EXEMPT_PKGS if exempt else frozenset()
+    ign_builtin = (EXEMPT_BUILTIN | {k[:-3] if k.endswith('.ko') else k for k in EXEMPT_KO}) if exempt else frozenset()
+    ign_module = EXEMPT_KO if exempt else frozenset()
+
     if exempt:
         base_pkg -= EXEMPT_PKGS
-        base_builtin -= EXEMPT_BUILTIN | {k[:-3] if k.endswith('.ko') else k for k in EXEMPT_KO}
+        base_builtin -= ign_builtin
         base_module -= EXEMPT_KO
 
     failures = []
 
     # 包名层（.config 实测选中）
     cur_pkg = set(load_cfg_pkgs())
-    e, m = diff('包名层 kmod', base_pkg, cur_pkg)
+    e, m = diff('包名层 kmod', base_pkg, cur_pkg, ign_pkg)
     failures += [f'pkg:{x}' for x in e] + [f'pkg:{x}' for x in m]
 
     # 内建层（产物 modules.builtin，剥 .ko）
     if ONLY != 'pkg':
         cur_builtin = read_lines(os.path.join(OUT, 'modules.builtin'), strip_ko=True)
         if base_builtin:
-            e, m = diff('内建层 (=y)', base_builtin, cur_builtin)
+            e, m = diff('内建层 (=y)', base_builtin, cur_builtin, ign_builtin)
             failures += [f'builtin:{x}' for x in e] + [f'builtin:{x}' for x in m]
         else:
             print('内建层基准 target_builtin.txt 待回填，跳过。')
@@ -133,7 +140,7 @@ def main():
                 if b:
                     cur_module.add(b)
         if base_module:
-            e, m = diff('独立层 (=m .ko)', base_module, cur_module)
+            e, m = diff('独立层 (=m .ko)', base_module, cur_module, ign_module)
             failures += [f'module:{x}' for x in e] + [f'module:{x}' for x in m]
         else:
             print('独立层基准 target_module.txt 待回填，跳过。')

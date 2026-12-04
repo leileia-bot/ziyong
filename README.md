@@ -94,6 +94,8 @@ package/luci-theme-pocket2             Pocket2 1.201 主题包
 package/luci-app-themeswitch           侧栏「主题」分组总览切换器（rpcd luci.themeswitch）
 
 files/etc/config/fstab                 p27 数据盘开机自动挂载预置（/dev/mmcblk0p27 → /mnt/mmcblk0p27）
+files/etc/apk/repositories.d/customfeeds.list  第三方 dllkids apk 源（单行指向 packages.adb）
+files/etc/apk/keys/dllkids-feed.pub.pem        第三方源验签公钥（ECDSA P-256）
 files/etc/rc.local                     空壳（无线落参已挪到 init.d/wifi-default）
 files/etc/init.d/wifi-default          首启无线预置（START=98，延迟等 AP up、一次；no 变体剔除）
 files/etc/init.d/usb-repo              U 盘离线源开机入口（S96）
@@ -108,11 +110,27 @@ Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快�
 ```
 
 ## U 盘离线源
-
 - 预置链路：`usb-repo-scan` 被开机 init（S96）与 hotplug 钩子复用；插盘 / 开机自动挂载 `/dev/sdX` 并写 `/etc/apk/repositories.d/local-usb.list`（apk 新体系，不覆盖线上源）。
 - 识别单层 `packages/`（`.apk` + `packages.adb` 同目录），兼容分层 `repo/{base,libs,luci,packages,kmods/<ver>}`。
 - **源 URL 必须直接指向索引文件** `file://<挂载点>/packages/packages.adb`；只写到目录会被 apk 按老规则探测 `APKINDEX.tar.gz`，认不到 `packages.adb`。
 - kmod 与固件同批产出，换固件后需重下；跨固件版本 vermagic 不匹配会 `invalid module format`。
+
+## 第三方源（dllkids）
+
+固件内已预置 dllkids 的 apk 源，开机即可 `apk update && apk add <包>`（LuCI 软件包页同源）：
+
+| 项 | 值 |
+|---|---|
+| 源清单 | `files/etc/apk/repositories.d/customfeeds.list` → 单行 `https://down.dllkids.xyz/openwrt-feed/25.12/aarch64_cortex-a53/packages.adb` |
+| 公钥 | `files/etc/apk/keys/dllkids-feed.pub.pem`（ECDSA P-256，随固件预装，`apk` 据此验签） |
+| SDK 段 | `25.12`（apk-tools v3 分支，与官方 setup 脚本判定口径一致） |
+| 架构段 | `aarch64_cortex-a53`（本机 `DISTRIB_ARCH`；官方脚本在 `aarch64_generic` / `all` 上另有回退） |
+
+- 这套配置等价于 `wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh` 的静态落地版：源与公钥都进镜像，不依赖首启联网跑脚本，也不改线上 distfeeds。
+- 与 U 盘离线源并存：`local-usb.list` 走本地 `file://`，`customfeeds.list` 走远端，互不覆盖。
+- **BTF 不预装**：官方脚本会按 `uname -r` 从 `kenzok8/vmlinux-btf` 装 `vmlinux-btf-<内核版本>`。这个包与内核版本强绑定，镜像里预装容易与运行内核错位，需要时再手动装：
+  `apk update && apk add vmlinux-btf`（或按发布页文件名装对应版本）。
+- **换源/撤源**：删掉 `customfeeds.list` 即回退官方源；架构段若上游没发 `aarch64_cortex-a53`，改用 `aarch64_generic` 那一段。
 
 ## 脚本接入说明
 

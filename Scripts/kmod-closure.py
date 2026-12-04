@@ -100,13 +100,20 @@ dropped_present = [n for n in need if n not in sel and n in deps]
 restored = []
 lines = open(cfg, errors='ignore').read().splitlines()
 if dropped_present:
+    txt = '\n'.join(lines)
     for n in dropped_present:
         entry = f'CONFIG_PACKAGE_{n}=y'
-        txt = '\n'.join(lines)
-        txt = re.sub(rf'^# CONFIG_PACKAGE_{re.escape(n)} is not set$', entry, txt, flags=re.M)
-        lines = txt.splitlines()
-        restored.append(n)
-    open(cfg, 'w').write('\n'.join(lines) + '\n')
+        pat = rf'^# CONFIG_PACKAGE_{re.escape(n)} is not set$'
+        new, hits = re.subn(pat, entry, txt, flags=re.M)
+        if hits:
+            txt = new
+            restored.append(n)
+        else:
+            # .config 里没有该符号行（包未进 Kconfig / 从没出现过）时显式追加，避免“计入加回但实际空转”
+            txt += f'\n{entry}\n'
+            restored.append(n)
+            print(f"  追加 {n}（.config 无该符号行，直接补写 =y）")
+    open(cfg, 'w').write(txt.rstrip('\n') + '\n')
     sel = parse_sel(cfg)
 for n in restored:
     print(f"  加回 {n}（路由器命根依赖链上的必需件）")

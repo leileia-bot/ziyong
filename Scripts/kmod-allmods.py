@@ -14,6 +14,16 @@ import re, glob, os, sys
 
 cfg = '.config'
 WIFI = os.environ.get('KMOD_WIFI', 'yes')
+# 多个 glob 冒号分隔；覆盖内核模块目录、mac80211 无线栈与平台包 Makefile（与 closure/verify 同口径）
+MK_GLOBS = os.environ.get(
+    'KMOD_MK_GLOB',
+    ':'.join([
+        'package/kernel/linux/modules/*.mk',
+        'package/kernel/mac80211/*.mk',
+        'package/kernel/mac80211/Makefile',
+        'package/kernel/*/Makefile',
+    ]),
+)
 
 # --- 读 .config 选中态（y/m 都算选中）---
 sel = {}
@@ -24,12 +34,13 @@ for ln in open(cfg, errors='ignore'):
 
 # --- 源码 mk 实际定义的 kmod 包名 ---
 defined = set()
-for f in glob.glob('package/kernel/linux/modules/*.mk'):
-    txt = open(f, errors='ignore').read()
-    for blk in re.split(r'\n(?=define KernelPackage)', txt):
-        m = re.match(r'define KernelPackage/([A-Za-z0-9_.+-]+)', blk)
-        if m:
-            defined.add('kmod-' + m.group(1))
+for g in MK_GLOBS.split(':'):
+    for f in glob.glob(g):
+        txt = open(f, errors='ignore').read()
+        for blk in re.split(r'\n(?=define KernelPackage)', txt):
+            m = re.match(r'define KernelPackage/([A-Za-z0-9_.+-]+)', blk)
+            if m:
+                defined.add('kmod-' + m.group(1))
 
 # --- 候选校准表 ---
 cand = []

@@ -81,14 +81,17 @@ CONFIG_PACKAGE_kmod-loop=y
 CONFIG_PACKAGE_kmod-fs-f2fs=y
 CONFIG_PACKAGE_f2fs-tools=y
 CONFIG_PACKAGE_kmod-fs-exfat=y
+# ntfs3 只需内核驱动（mount -t ntfs3 直接挂）；上游无 ntfs3-mount 这个包，写了会被 defconfig 静默丢弃。
 CONFIG_PACKAGE_kmod-fs-ntfs3=y
-CONFIG_PACKAGE_ntfs3-mount=y
 
 # ---------- 内存：ZRAM（默认即内存一半，1GB RAM → 512MiB，不写死小值） ----------
 CONFIG_PACKAGE_zram-swap=y
 
 # ---------- dae/daed eBPF 与连接诊断底座 ----------
-# sched-core/sched-bpf/veth 由保留名单覆盖；xsk_diag / inet-diag / netlink-diag 显式钉 =y
+# sched-core/sched-bpf/veth 由保留名单覆盖；inet-diag / netlink-diag 显式钉 =y
+# xdp-sockets-diag 的包定义带 @KERNEL_XDP_SOCKETS 依赖，内核不开就整包被 defconfig 静默丢弃，
+# 必须连内核开关一起钉（缺一层就等于没勾，且产物里查不到任何痕迹）。
+CONFIG_KERNEL_XDP_SOCKETS=y
 CONFIG_PACKAGE_kmod-xdp-sockets-diag=y
 CONFIG_PACKAGE_kmod-inet-diag=y
 CONFIG_PACKAGE_kmod-netlink-diag=y

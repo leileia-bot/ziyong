@@ -30,7 +30,7 @@
 | BTF | 保留完整调试信息 + `.BTF` 段，`DEBUG_INFO_REDUCED` 必须关 |
 | 无线固件 | 上游默认 `ath11k-firmware-ipq6018`，不固定第三方 / DD-WRT 固件 |
 | Feeds | 精选 packages / luci / routing；不拉 telephony / video / pon |
-| 诊断底座 | `xdp-sockets-diag`、`inet-diag`、`netlink-diag`（dae/daed 等 eBPF 与连接诊断用） |
+| 诊断底座 | `xdp-sockets-diag`、`inet-diag`、`netlink-diag`（dae/daed 等 eBPF 与连接诊断用）；`xdp-sockets-diag` 需连 `CONFIG_KERNEL_XDP_SOCKETS=y` 一起钉，否则被 defconfig 静默丢弃 |
 
 ## 预装清单（base 碎片，YES/NO 共用）
 
@@ -84,18 +84,20 @@ Scripts/kmod-closure.py                包级闭环：救回保护链 / 剔孤�
 Scripts/kmod-exports.py                从 .ko 反提外置模块导出符号并入 symvers
 Scripts/kmod-audit.py                  三路 .ko 清单对账
 Scripts/kmod-screen.py                 包级正反向依赖图筛查（只读报表）
-Scripts/kmod-verify.py                 包名 / 内建 / 独立三表强校验
+Scripts/kmod-verify.py                 包名 / 内建 / 独立三表强校验（.mk 反推口径）
+Scripts/kmod-verify-artifacts.py       产物实测三表强校验（CI 阻断）
+Scripts/verify-pins.py                 显式钉选包两层落地校验（.config / manifest）
 Scripts/kmod-symbol-audit.py           符号级隐式边对账
 
 package/luci-theme-argon               Argon 3.2.0 主题包（本地裸 package.mk）
 package/luci-theme-pocket2             Pocket2 1.201 主题包
 package/luci-app-themeswitch           侧栏「主题」分组总览切换器（rpcd luci.themeswitch）
 
-files/etc/rc.local                     无线后置兜底（S95done 后 sleep 15 写 CN/ch36/HE80；仅 yes）
-files/etc/init.d/wifi-default          首启无线预置（延迟 15s、一次；no 变体剔除）
+files/etc/config/fstab                 p27 数据盘开机自动挂载预置（/dev/mmcblk0p27 → /mnt/mmcblk0p27）
+files/etc/rc.local                     空壳（无线落参已挪到 init.d/wifi-default）
+files/etc/init.d/wifi-default          首启无线预置（START=98，延迟等 AP up、一次；no 变体剔除）
 files/etc/init.d/usb-repo              U 盘离线源开机入口（S96）
-files/etc/rc.d/S96usb-repo / S98wifi-default  开机兜底软链
-files/etc/uci-defaults/99-theme-default  未设默认主题时兜底固定 Argon
+files/etc/rc.d/S96usb-repo / S98wifi-default  开机入口软链（no 变体删 S98）
 files/usr/sbin/usb-repo-scan           U 盘自动化核心：挂载 + 扫描写离线源
 files/etc/hotplug.d/block/20-usb-repo  运行中拔插触发（add 挂载写源 / remove 卸载清源）
 
@@ -117,6 +119,7 @@ Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快�
 - **编译核心自动调用**：`kmod-allmods.py`（候选 kmod 展开 `=m`）、`kmod-closure.py`（包级闭环，按 `KMOD_WIFI` 跳过 NoWiFi 无线命根断言）、`kmod-exports.py`（反提外置模块导出符号）、`kmod-audit.py`（三路 .ko 对账）、`kmod-verify-artifacts.py`（产物实测三表强校验，不符 exit 1 阻断；NO 豁免无线族）。
 - **离线复核，不挂自动流程**：`kmod-screen.py`（依赖图筛查）、`kmod-verify.py`（.mk 反推口径三表复核）、`kmod-symbol-audit.py`（符号级对账）。
 - 两层依赖口径、四张基准表、数据流与离线复跑命令见 `Config/kmod-audit-guide.md`。
+- **pin 两层校验**：`verify-pins.py` 把 `Config/*.txt` 里显式 `=y` 的包当契约——配置定型后查 `.config`（`--stage cfg`），产物落地后查固件 `manifest`（`--stage manifest`），任一不落地即 `exit 1`。挡的是「包名不存在 / `@KERNEL_xxx` 依赖不满足」这类 defconfig 静默丢弃。
 
 ## 注意事项与已知项
 

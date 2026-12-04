@@ -343,6 +343,11 @@ jobs:
           KMOD_CFG=.config KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" KMOD_ONLY=pkg \
             python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
 
+          # 显式钉选包早阻断：碎片里 =y 的包必须在 .config 里仍是 =y
+          # （挡掉包名不存在 / @KERNEL_xxx 依赖不满足导致的静默丢弃，配置阶段就报）
+          KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" KMOD_CFG=.config \
+            python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage cfg
+
       - name: 配置冲突筛查（仅 TEST）
         if: ${{ inputs.WRT_TEST }}
         run: |
@@ -352,8 +357,13 @@ jobs:
           echo "=== [2] 显式 CONFLICTS / PROVIDES 声明 ==="
           grep -rn "CONFLICTS:=" package feeds 2>/dev/null | sed 's/\/Makefile:/\t/' | head -60 || echo "无"
           echo "=== [3] 重跑 defconfig 抓警告 ==="
+          # 先备份：defconfig 会重写 .config，把闭环加回的结果冲掉；
+          # 筛查完必须还原，否则 TEST 存档的 .config 与正式编译的那份不一致。
+          cp -f .config .config.pre-screen
           make defconfig 2>&1 | tee /tmp/defcfg.log >/dev/null
           grep -nE "WARNING|duplicate|already defined|conflict|CONFLICT|not available|missing dependency|recursive|Circular" /tmp/defcfg.log | head -80 || echo "无警告"
+          mv -f .config.pre-screen .config
+          echo "（筛查用 defconfig 已重跑，.config 已还原为闭环后版本）"
           echo "=== [4] 选取结果 ==="
           echo "选中 kmod : $(grep -c '^CONFIG_PACKAGE_kmod.*=y' .config)"
           echo "未选 kmod : $(grep -c '^# CONFIG_PACKAGE_kmod.* is not set' .config)"
@@ -501,6 +511,10 @@ jobs:
           ls -1 ./upload/packages | wc -l
           ls -lh ./upload/*.zip || true
 
+          # 显式钉选包终检：碎片 =y 的包必须真进了固件 manifest（用户态包没别的机制兜这一点）
+          KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" \
+            python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage manifest
+
       - name: 采集内核符号依赖表
         if: ${{ !inputs.WRT_TEST }}
         run: |
@@ -548,9 +562,23 @@ jobs:
             [ -n "$p" ] && cp -f "$p" "$OUT/$m"
           done
 
-          p=$(find ./build_dir -maxdepth 5 -path '*linux-*' -name .config -type f 2>/dev/null | head -1)
-          [ -n "$p" ] && cp -f "$p" "$OUT/kernel-config.txt"
-
+          # 内核 .config 只能取内核源码树里的那份；直接 find -name .config 会先命中
+          # backports 的 .config（首行 "Backports from ..."，全 CPTCFG_ 前缀），
+          # 拿它判内核内建/开关全是错的。取到后显式校验前缀，backports 一律不收。
+          KC="$KDIR/.config"
+          if [ ! -f "$KC" ]; then
+            KC=$(find ./build_dir -maxdepth 6 -path '*linux-qualcommax*' -name .config -type f 2>/dev/null | grep -v backports | head -1)
+          fi
+          if [ -n "$KC" ] && head -5 "$KC" 2>/dev/null | grep -qi 'Backports from'; then
+            echo "警告: $KC 是 backports 的 .config，跳过采集"
+            KC=""
+          fi
+          if [ -n "$KC" ] && [ -f "$KC" ]; then
+            cp -f "$KC" "$OUT/kernel-config.txt"
+            echo "内核配置: $KC（BLK_DEV_LOOP=$(grep -c '^CONFIG_BLK_DEV_LOOP=y' "$KC")）"
+          else
+            echo "警告: 未取到内核 .config，kernel-config.txt 不产出"
+          fi
           find ./build_dir ./staging_dir -name '*.ko' -type f 2>/dev/null | grep -vE '/README[^/]*\.ko$' > "$OUT/ko.list"
 
           # 从产物集 .ko 反提本模块导出符号并入 Module.symvers：外置 backports 模块
@@ -617,7 +645,8 @@ jobs:
             无线：${{ endsWith(env.WRT_CONFIG,'-no') && 'NoWiFi（已剔除无线驱动/固件/板级数据）' || 'WiFi（上游默认 ath11k-firmware-ipq6018）' }}
             NSS：全部关闭
 
-            刷机用 *sysupgrade.bin（保留配置升级）或 *factory.bin（首次/救砖）。
+            刷机用 *sysupgrade.bin（LuCI 系统升级 / 保留配置）；首次或救砖走 *initramfs-uImage.itb
+            （U-Boot 内存启动）。本 target 不产 factory.bin，别按 factory 找文件。
             kmod-*.zip 为同批离线包，解开即 U 盘 repo 目录；kmod 与固件同批产出，换固件后需重下。
 
       - name: 清理历史 Release（保留最近 2 个）

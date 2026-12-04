@@ -22,7 +22,7 @@ kmod-verify.py — 目标集合双表（包名层 + 内建/独立模块层）强
 用法（runner，cwd=./wrt）：
   python3 Scripts/kmod-verify.py
 环境变量：
-  KMOD_CFG=.config  KMOD_MK_GLOB='package/kernel/linux/modules/*.mk'
+  KMOD_CFG=.config  KMOD_MK_GLOB='package/kernel/linux/modules/*.mk:package/kernel/mac80211/*.mk:...'
   KMOD_DIR=Config   （基准表所在目录）
 """
 import re, glob, os, sys

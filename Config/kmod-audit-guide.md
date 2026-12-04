@@ -1,8 +1,8 @@
 # kmod 隐式依赖与 .ko 对账体系（新库基准）
 
 > 适用机型：京东云亚瑟 AX1800 Pro（`qualcommax/ipq60xx/jdcloud_re-ss-01`）
-> 源码：VIKINGYFY/immortalwrt `owrt`（非 NSS），内核随源码浮动。
-> 本文件把老库 L0 沉淀的「包级 / 符号级」两层依赖对账口径、四张基准表、六个脚本的分工固定下来，作为后续校准与排障的基准。
+> 源码：`openwrt/openwrt` `master`（非 NSS），内核随源码浮动。
+> 本文件把老库 L0 沉淀的「包级 / 符号级」两层依赖对账口径、四张基准表、八个脚本的分工固定下来，作为后续校准与排障的基准。
 
 ## 1. 两层隐式依赖
 
@@ -27,18 +27,18 @@ kmod 依赖分两层，包级脚本看不到符号级边，必须分别兜：
 
 | 表 | 口径 | 条目数 | 复核状态 |
 |---|---|---|---|
-| `target_kmod.txt` | kmod 包名全集候选（`kmod-xxx`），包名层强校验 + allmods 展开源 | 545 | ✅ 上轮实测 485 选中包全部在表内，无漏收 |
-| `target_builtin.txt` | 内建层 `=y`：模块名去 `.ko` 后缀（编进内核，无独立 .ko） | 214 | ✅ 实测 `modules.builtin` 214 条，diff 为空 |
-| `target_module.txt` | 独立层 `=m`：`.ko` 文件名（含后缀，生成独立 .ko 进离线包） | 514 | ✅ 上轮 run 46205455978 实测回填：staging 安装集 652 − 固件 =y 集 138；与 builtin 集零重叠；旧 L0 残留候选已清 |
+| `target_kmod.txt` | kmod 包名全集候选（`kmod-xxx`），包名层强校验 + allmods 展开源 | 483 | ✅ run 47302762634 实测回填，与 YES 实测选中集 483 一致 |
+| `target_builtin.txt` | 内建层 `=y`：模块名去 `.ko` 后缀（编进内核，无独立 .ko） | 212 | ✅ 实测 `modules.builtin` 212 条，diff 为空 |
+| `target_module.txt` | 独立层 `=m`：`.ko` 文件名（含后缀，生成独立 .ko 进离线包） | 654 | ✅ run 47302762634 实测回填；与 builtin 集零重叠 |
 | `kmod-cut-extra.txt` | 本机无硬件驱动精确剔除名单 | 230 | ✅ 与 L0 一致 |
 
 ### 表间边界
 
 - 内建模块编进内核、无独立 .ko，所以 builtin / module 两张表分开核对。
 - 包名对上但 ko 没编出来（内核开关关闭）的情况，由 module / builtin 层兜住。
-- `target_kmod.txt` 是候选全集（545），不等于当前选中集（上轮 485 = 108 `=y` + 377 `=m`）；表里未被选中的 60 个是被 cut/blacklist/trim 裁掉的候选。
+- `target_kmod.txt`（483）与 YES 实测选中集（483 = 78 `=y` + 405 `=m`）当前完全重合；NO 变体是它的子集，超出部分按 `EXEMPT_PKGS` / `EXEMPT_BUILTIN` / `EXEMPT_KO` 三张豁免表剔除。
 
-## 3. 七个脚本（`Scripts/`）
+## 3. 八个脚本（`Scripts/`）
 
 | 脚本 | 职责 | 输入 | 输出 / 动作 | 自动流程 |
 |---|---|---|---|---|
@@ -53,10 +53,20 @@ kmod 依赖分两层，包级脚本看不到符号级边，必须分别兜：
 
 ### NoWiFi 适配
 
-`closure / screen / verify` 三个脚本读环境变量 `KMOD_WIFI`：
+`closure / screen / verify / verify-artifacts` 四个脚本读环境变量 `KMOD_WIFI`：
 
 - `yes`（默认）：断言无线命根包 `kmod-mac80211 / kmod-cfg80211 / kmod-ath11k / kmod-ath11k-ahb` 必须在。
 - `no`：跳过整组无线命根断言（NoWiFi 变体不含无线栈）。
+
+NO 变体的三层豁免（都在 `kmod-verify-artifacts.py`）：
+
+| 豁免表 | 内容 |
+|---|---|
+| `EXEMPT_PKGS` | 15 个 YES 独有的 kmod 包（ath / ath11k / mhi / qrtr / qmi / michael-mic / thermal） |
+| `EXEMPT_KO` | 14 个对应 `.ko` |
+| `EXEMPT_BUILTIN` | 4 个只服务 ath11k WCSS 的内建模块：`qcom_q6v5` / `qcom_q6v5_wcss_sec` / `qcom_pil_info` / `mdt_loader`（由 backports 的 `CPTCFG_QCOM_Q6V5_WCSS_SEC` 带入，摘掉 ath11k 后整链不再编入内核） |
+
+> 口径提醒：豁免只对「NO 预期不存在」的条目生效；若某条在 NO 产物里仍存在，它会以「多余」出现在 diff 里并阻断，说明豁免表写宽了，要回退。
 
 ## 4. 数据流
 

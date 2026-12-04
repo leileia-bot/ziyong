@@ -40,6 +40,12 @@ EXEMPT_KO = {
     'michael_mic.ko', 'qmi_helpers.ko', 'qrtr-mhi.ko', 'qrtr-smd.ko',
     'qrtr-tun.ko', 'qrtr.ko',
 }
+# 仅存在于内建层（=y，无独立 .ko）的 WCSS 远程处理器链：
+# 由 backports 侧 ath11k AHB 的 CPTCFG_QCOM_Q6V5_WCSS_SEC 带入，NO 变体摘掉 ath11k 后
+# 整链不再编进内核，modules.builtin 会少这几条，属预期差异而非缺件。
+EXEMPT_BUILTIN = {
+    'qcom_q6v5', 'qcom_q6v5_wcss_sec', 'qcom_pil_info', 'mdt_loader',
+}
 
 
 def read_baseline(fname):
@@ -99,7 +105,7 @@ def main():
 
     if exempt:
         base_pkg -= EXEMPT_PKGS
-        base_builtin -= {k[:-3] if k.endswith('.ko') else k for k in EXEMPT_KO}
+        base_builtin -= EXEMPT_BUILTIN | {k[:-3] if k.endswith('.ko') else k for k in EXEMPT_KO}
         base_module -= EXEMPT_KO
 
     failures = []

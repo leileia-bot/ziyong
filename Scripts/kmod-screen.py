@@ -21,12 +21,21 @@ kmod-screen.py — 全库包级正反向依赖筛查（先建图、后标记、�
   python3 Scripts/kmod-screen.py            # 只筛查 + 打印报表，不改 .config
   python3 Scripts/kmod-screen.py --apply    # 把“可剔”类写回 .config（存疑/必留不动）
 环境变量可覆盖路径：
-  KMOD_CFG=.config  KMOD_MK_GLOB='package/kernel/linux/modules/*.mk'
+  KMOD_CFG=.config  KMOD_MK_GLOB='package/kernel/linux/modules/*.mk:package/kernel/mac80211/*.mk:...'
 """
 import re, glob, json, os, sys, argparse
 
 CFG = os.environ.get('KMOD_CFG', '.config')
-MK_GLOB = os.environ.get('KMOD_MK_GLOB', 'package/kernel/linux/modules/*.mk')
+# 多个 glob 冒号分隔；覆盖内核模块目录、mac80211 无线栈与平台包 Makefile（与 closure/verify/allmods 同口径）
+MK_GLOBS = os.environ.get(
+    'KMOD_MK_GLOB',
+    ':'.join([
+        'package/kernel/linux/modules/*.mk',
+        'package/kernel/mac80211/*.mk',
+        'package/kernel/mac80211/Makefile',
+        'package/kernel/*/Makefile',
+    ]),
+)
 WIFI_MODE = os.environ.get('KMOD_WIFI', 'yes')
 
 # 保护根：路由器命根链，强制必留，不参与剔除判断。
@@ -121,7 +130,10 @@ def main():
     ap.add_argument('--json', help='把分类结果写到指定 JSON 文件')
     args = ap.parse_args()
 
-    files = sorted(glob.glob(MK_GLOB))
+    files = []
+    for g in MK_GLOBS.split(':'):
+        files += sorted(glob.glob(g))
+    files = sorted(set(files))
     macros = load_macros(files)
     deps, unresolved = parse_packages(files, macros)
     rev = {}

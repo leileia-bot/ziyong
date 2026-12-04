@@ -1,4 +1,4 @@
-# 目标 kmod 包名基准表（包名层强校验 + allmods 展开源）— 20261204 run 47302762634 实测回填
+# 目标 kmod 包名基准表（包名层强校验 + allmods 展开源）— 20261204 run 47302762634 实测回填 + xdp-sockets-diag 补录
 # 口径：一行一个 OpenWrt 包名（kmod-xxx）；YES/NO 并集。
 kmod-aoe
 kmod-appletalk
@@ -481,5 +481,6 @@ kmod-vrf
 kmod-vxlan
 kmod-wireguard
 kmod-wwan
+kmod-xdp-sockets-diag
 kmod-xfrm-interface
 kmod-zram

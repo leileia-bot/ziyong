@@ -594,6 +594,7 @@ xhci-pci.ko
 xhci-plat-hcd.ko
 xor-neon.ko
 xor.ko
+xsk_diag.ko
 xt_CHECKSUM.ko
 xt_CLASSIFY.ko
 xt_CT.ko

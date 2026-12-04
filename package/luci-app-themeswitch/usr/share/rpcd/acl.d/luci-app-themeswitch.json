@@ -1,0 +1,13 @@
+{
+	"luci-app-themeswitch": {
+		"description": "Theme switcher",
+		"read": {
+			"ubus": { "luci.themeswitch": [ "get" ] },
+			"uci": [ "luci" ]
+		},
+		"write": {
+			"ubus": { "luci.themeswitch": [ "set" ] },
+			"uci": [ "luci" ]
+		}
+	}
+}

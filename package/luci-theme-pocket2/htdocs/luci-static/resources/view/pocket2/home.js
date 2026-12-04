@@ -101,10 +101,10 @@ return view.extend({
 			callSetTheme('pocket2').then(function (r) {
 				if (r && r.ok) { window.location.reload(); return; }
 				window.location.replace(
-					window.location.pathname.replace(/\/admin\/(services\/)?pocket2.*$/, '/admin/argon-home'));
+					window.location.pathname.replace(/\/admin\/themes\/pocket2.*$/, '/admin/argon-home'));
 			}, function () {
 				window.location.replace(
-					window.location.pathname.replace(/\/admin\/(services\/)?pocket2.*$/, '/admin/argon-home'));
+					window.location.pathname.replace(/\/admin\/themes\/pocket2.*$/, '/admin/argon-home'));
 			});
 			return E([]);
 		}

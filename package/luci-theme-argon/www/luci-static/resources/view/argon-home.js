@@ -287,6 +287,14 @@ return view.extend({
 	range: '24h',
 
 	load: function () {
+		/* 当前不是 Argon 主题时（比如 Pocket2），这套看板会塌版，
+		   直接交给 Pocket2 自己的桌面 */
+		var media = (typeof L !== 'undefined' && L.env && L.env.media) || '';
+		if (media.indexOf('/luci-static/argon') < 0) {
+			window.location.replace(L.url('admin', 'themes', 'pocket2'));
+			return Promise.resolve({});
+		}
+
 		return callDashboard().then(function (d) {
 			return d;
 		}, function (err) {
@@ -486,7 +494,7 @@ return view.extend({
 				E('span', { class: 'ah-wx-desc' }, [ '天气加载中' ]),
 				E('button', { class: 'ah-wx-city', type: 'button', title: '点击修改城市' },
 					[ loadCity() ]),
-				E('a', { class: 'ah-wx-city ah-bg-entry', href: L.url('admin/system/argon-config'),
+				E('a', { class: 'ah-wx-city ah-bg-entry', href: L.url('admin/themes/argon-config'),
 					title: '更换雪山背景图' }, [ '🖼 换背景' ])
 			])
 		]);
@@ -741,7 +749,7 @@ return view.extend({
 				]) ]),
 				E('tbody', {}, devRows)
 			]),
-			E('a', { class: 'ah-tip', href: L.url('admin/system/argon-config') }, [
+			E('a', { class: 'ah-tip', href: L.url('admin/themes/argon-config') }, [
 				E('span', { class: 'ah-tip-icon' }, [
 					S('svg', { viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none',
 						stroke: 'currentColor', 'stroke-width': 1.6 }, [

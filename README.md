@@ -2,7 +2,7 @@
 
 京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx / `jdcloud_re-ss-01`，IPQ6000，1GB RAM / eMMC / 1×USB3）的固件仓库，以 kmod 仓骨架复刻，源码基线为 **OpenWrt 官方 master**。
 
-预装：中文语言包、官方 `luci-theme-bootstrap`（LuCI 元依赖保留）、软件包管理插件 `luci-app-package-manager`，以及 **2合1 双主题** Argon 3.2.0（默认·雪山深色）+ Pocket2 1.201（可切换）。
+预装：中文语言包、官方 `luci-theme-bootstrap`（LuCI 元依赖保留）、软件包管理插件 `luci-app-package-manager`，以及 **2合1 双主题** Argon 3.2.0（默认·雪山深色）+ Pocket2 1.201，配 `luci-app-themeswitch` 侧栏「主题」分组一键切换。
 
 ## 两套配置
 
@@ -19,7 +19,7 @@
 | 加速 | 纯软件，`qca-nss-*` 全关 |
 | 防火墙 | nftables / fw4（不用 iptables-legacy） |
 | DNS | dnsmasq-full（独占 53） |
-| 主题 | Argon 3.2.0（默认）+ Pocket2 1.201（可切换）；`luci-theme-bootstrap` 作为 LuCI 元依赖保留 |
+| 主题 | Argon 3.2.0（默认）+ Pocket2 1.201（可切换），`luci-app-themeswitch` 总览页切换；`luci-theme-bootstrap` 作为 LuCI 元依赖保留 |
 | U盘 | ext4 + vfat + exfat + ntfs3 |
 | 分区 | 内核槽 12M、根分区 2048M |
 | ZRAM | zram-swap（内存一半，1GB RAM → 512MiB，不写死小值） |
@@ -82,8 +82,8 @@ files/etc/init.d/usb-repo + rc.d/S96usb-repo  开机兜底入口（两版通用�
 
 **首轮待回收核对**
 
-- TEST 模式先出 `.config`：确认 `luci-i18n-base-zh-cn`、`LUCI_LANG_zh_Hans`、`luci-theme-bootstrap`、`luci-app-package-manager`、`luci-theme-argon`、`luci-theme-pocket2`、`luci-i18n-argon-config-zh-cn` 均选中，无缺依赖 / 不可用 / 冲突警告。
-- 正式编译回收 manifest：Argon 版本应为 `3.2.0-8`、Pocket2 `1.201`，双主题中文包与包管理插件在位；rootfs 内 Argon 皮肤指纹 `argon-skin.css` / `argon-login.css` 在位。
+- TEST 模式先出 `.config`：确认 `luci-i18n-base-zh-cn`、`LUCI_LANG_zh_Hans`、`luci-theme-bootstrap`、`luci-app-package-manager`、`luci-theme-argon`、`luci-theme-pocket2`、`luci-app-themeswitch` 均选中，无缺依赖 / 不可用 / 冲突警告。
+- 正式编译回收 manifest：Argon 版本应为 `3.2.0-8`、Pocket2 `1.201`，双主题、切换器与包管理插件在位；rootfs 内 Argon 皮肤指纹 `argon-skin.css` / `argon-login.css` 在位，`admin/themes`、`admin/themes/argon`、`admin/themes/argon-config`、`admin/themes/pocket2` 菜单与视图齐全。
 
 **已知风险**
 

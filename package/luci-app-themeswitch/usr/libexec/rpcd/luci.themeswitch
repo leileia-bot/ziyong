@@ -1,0 +1,43 @@
+#!/bin/sh
+# 主题切换：只写 luci.main.mediaurlbase，不改别的
+# 用法：ubus call luci.themeswitch set '{"media":"/luci-static/argon"}'
+
+do_list() {
+	echo '{ "set": { "media": "str" }, "get": { } }'
+}
+
+do_get() {
+	printf '{"media":"%s"}\n' "$(uci -q get luci.main.mediaurlbase)"
+}
+
+do_set() {
+	local J m
+	J=$(cat 2>/dev/null)
+	m=$(printf '%s' "$J" | sed -n 's/.*"media"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+	m=${m%%\?*}
+
+	case "$m" in
+		/luci-static/argon|/luci-static/pocket2) ;;
+		*) echo '{"ok":0,"msg":"不认识的主题"}'; return ;;
+	esac
+
+	if [ ! -d "/www$m" ]; then
+		echo '{"ok":0,"msg":"这个主题没装：'"$m"'"}'
+		return
+	fi
+
+	uci -q set luci.main.mediaurlbase="$m" || { echo '{"ok":0,"msg":"uci 写入失败"}'; return; }
+	uci -q commit luci 2>/dev/null
+	rm -rf /tmp/luci-indexcache* /tmp/luci-ccache /tmp/luci-modulecache 2>/dev/null
+	echo '{"ok":1,"media":"'"$m"'"}'
+}
+
+case "$1" in
+	list) do_list ;;
+	call)
+		case "$2" in
+			get) do_get ;;
+			set) do_set ;;
+		esac
+		;;
+esac

@@ -1,15 +1,7 @@
 {
-	"admin/services/pocket2": {
+	"admin/themes/pocket2": {
 		"title": "Pocket2",
-		"order": 60,
-		"action": {
-			"type": "view",
-			"path": "pocket2/back"
-		}
-	},
-	"admin/services/pocket2/home": {
-		"title": "回到桌面",
-		"order": 1,
+		"order": 20,
 		"action": {
 			"type": "view",
 			"path": "pocket2/home"

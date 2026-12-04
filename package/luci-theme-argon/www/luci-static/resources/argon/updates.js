@@ -70,25 +70,25 @@ return baseclass.extend({
 		var checked = E('p', { 'class': 'argon-update-checked' });
 		var notes = E('pre', { 'class': 'argon-update-notes' });
 		var details = E('details', { 'class': 'argon-update-details', 'hidden': true }, [
-			E('summary', {}, _('Release notes')), notes
+			E('summary', {}, _('更新说明')), notes
 		]);
-		var releaseLink = E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': releases + '/latest', 'target': '_blank', 'rel': 'noopener noreferrer' }, _('View release'));
-		var downloadLink = E('a', { 'class': 'cbi-button cbi-button-neutral', 'hidden': true, 'target': '_blank', 'rel': 'noopener noreferrer' }, _('Download package'));
-		var button = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-action', 'click': check }, _('Check for updates'));
-		var installButton = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-action', 'hidden': true, 'click': confirmInstall }, _('Update now'));
+		var releaseLink = E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': releases + '/latest', 'target': '_blank', 'rel': 'noopener noreferrer' }, _('查看发布页'));
+		var downloadLink = E('a', { 'class': 'cbi-button cbi-button-neutral', 'hidden': true, 'target': '_blank', 'rel': 'noopener noreferrer' }, _('下载安装包'));
+		var button = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-action', 'click': check }, _('检查更新'));
+		var installButton = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-action', 'hidden': true, 'click': confirmInstall }, _('立即更新'));
 		var reloadButton = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-neutral', 'hidden': true,
-			'click': function() { window.location.reload(); } }, _('Reload page'));
+			'click': function() { window.location.reload(); } }, _('重新载入'));
 		var installHint = E('p', { 'class': 'argon-update-checked', 'hidden': true },
-			_('Automatic installation is unavailable. Download the package to update manually.'));
+			_('无法自动安装，请下载安装包手动更新。'));
 		var installLog = E('pre', { 'class': 'argon-update-notes' });
 		var logDetails = E('details', { 'class': 'argon-update-details', 'hidden': true }, [
-			E('summary', {}, _('Installation log')), installLog
+			E('summary', {}, _('安装日志')), installLog
 		]);
 		var content = E('div', { 'class': 'argon-update-content' }, [
 			status,
 			E('dl', { 'class': 'argon-update-versions' }, [
-				E('div', {}, [E('dt', {}, _('Current version')), current]),
-				E('div', {}, [E('dt', {}, _('Latest stable version')), latest])
+				E('div', {}, [E('dt', {}, _('当前版本')), current]),
+				E('div', {}, [E('dt', {}, _('最新稳定版')), latest])
 			]),
 			E('div', { 'class': 'argon-update-actions' }, [button, installButton, reloadButton, releaseLink, downloadLink]),
 			installHint, checked, logDetails, details
@@ -106,9 +106,9 @@ return baseclass.extend({
 		}
 
 		function checkError(retryAt) {
-			var message = _('Unable to check for updates. Check the router\'s network connection and try again.');
+			var message = _('无法检查更新，请确认路由器网络连接后重试。');
 			if (Number.isSafeInteger(retryAt) && retryAt > Date.now() / 1000)
-				message += ' ' + _('Try again after %s.').format(new Date(retryAt * 1000).toLocaleTimeString());
+				message += ' ' + _('请在 %s 后重试。').format(new Date(retryAt * 1000).toLocaleTimeString());
 			return message;
 		}
 
@@ -134,15 +134,15 @@ return baseclass.extend({
 				logDetails.open = false;
 			}
 			lastPhase = job.phase;
-			current.textContent = state && state.current_version || _('Unknown version');
-			latest.textContent = remote ? remote.version : _('Not checked yet.');
+			current.textContent = state && state.current_version || _('未知版本');
+			latest.textContent = remote ? remote.version : _('尚未检查');
 			button.disabled = busy || active || confirming;
 			button.className = 'cbi-button ' + (remote ? 'cbi-button-neutral' : 'cbi-button-action');
 			installButton.hidden = !mayInstall();
 			installButton.disabled = busy || active || confirming;
 			installHint.hidden = !(available && !state.can_upgrade && map && !map.readonly && !active && !reloadNeeded);
 			reloadButton.hidden = !reloadNeeded || active;
-			button.textContent = busy ? _('Checking for updates...') : _('Check for updates');
+			button.textContent = busy ? _('正在检查更新…') : _('检查更新');
 			content.setAttribute('aria-busy', String(busy));
 			releaseLink.href = remote ? releases + '/tag/' + encodeURIComponent(remote.tag) : releases + '/latest';
 			downloadLink.hidden = !(remote && remote.file) || active || reloadNeeded || order !== null && order >= 0;
@@ -150,47 +150,47 @@ return baseclass.extend({
 				downloadLink.href = releases + '/download/' + encodeURIComponent(remote.tag) + '/' + encodeURIComponent(remote.file);
 			checked.hidden = !(remote && Number.isSafeInteger(state.checked_at) && state.checked_at > 0);
 			if (!checked.hidden)
-				checked.textContent = _('Last checked: %s').format(new Date(state.checked_at * 1000).toLocaleString());
+				checked.textContent = _('上次检查：%s').format(new Date(state.checked_at * 1000).toLocaleString());
 			details.hidden = !remote;
 			notes.textContent = remote && typeof state.notes === 'string' && state.notes.trim() ?
-				state.notes.slice(0, 32768) + (state.notes.length > 32768 ? '\n…' : '') : _('No release notes were published.');
+				state.notes.slice(0, 32768) + (state.notes.length > 32768 ? '\n…' : '') : _('该版本未发布更新说明。');
 			logDetails.hidden = typeof job.log !== 'string' || !job.log.trim();
 			installLog.textContent = typeof job.log === 'string' ? job.log.slice(-8192) : '';
 			if (active || job.phase === 'failed' || reloadNeeded)
 				showStatus(jobMessage(job), active ? 'working' : reloadNeeded ? 'complete' : 'error');
 			else if (busy)
-				showStatus(_('Checking for updates...'), 'working');
+				showStatus(_('正在检查更新…'), 'working');
 			else if (!state || state.result !== 0)
 				showStatus(checkError(state && state.retry_at), 'error');
 			else if (!remote)
-				showStatus(_('Not checked yet.'));
+				showStatus(_('尚未检查'));
 			else if (!local || !remote.parsed)
-				showStatus(_('Unable to compare this version. View the release for details.'));
+				showStatus(_('无法比较版本，请查看发布页了解详情。'));
 			else
-				showStatus(order < 0 ? _('Update available.') : order === 0 ?
-					_('Your theme is up to date.') : _('The installed version is newer than the latest stable release.'),
+				showStatus(order < 0 ? _('有可用更新。') : order === 0 ?
+					_('主题已是最新版本。') : _('已安装版本比最新稳定版更新。'),
 					order === 0 ? 'current' : available ? 'available' : 'idle');
 		}
 
 		function jobMessage(job) {
 			var phases = {
-				starting: _('Preparing the update...'),
-				downloading: _('Downloading the update...'),
-				verifying: _('Verifying the package...'),
-				installing: _('Installing the update. Please wait...'),
-				complete: _('Update installed. Reload the page to use the new version.')
+				starting: _('正在准备更新…'),
+				downloading: _('正在下载更新…'),
+				verifying: _('正在校验安装包…'),
+				installing: _('正在安装更新，请稍候…'),
+				complete: _('更新已安装，重新载入页面即可生效。')
 			};
 			var errors = {
-				network: _('Download failed. Check the router\'s connection to GitHub and try again.'),
-				checksum: _('Package verification failed. Check for updates and try again.'),
-				space: _('Not enough free space to install the update.'),
-				version: _('The installed version has changed. Check for updates again.'),
-				metadata: _('Release information has changed or expired. Check for updates again.'),
-				interrupted: _('The update was interrupted. Check the installed version before trying again.'),
-				install: _('Installation failed. See the installation log for details.')
+				network: _('下载失败，请检查路由器到 GitHub 的连接后重试。'),
+				checksum: _('安装包校验失败，请重新检查更新。'),
+				space: _('空间不足，无法安装更新。'),
+				version: _('已安装版本已变化，请重新检查更新。'),
+				metadata: _('发布信息已变化或过期，请重新检查更新。'),
+				interrupted: _('更新已中断，请先确认已安装版本再重试。'),
+				install: _('安装失败，详情见安装日志。')
 			};
 			return job.phase === 'failed' ? errors[job.error] || errors.install :
-				phases[job.phase] || _('Preparing the update...');
+				phases[job.phase] || _('正在准备更新…');
 		}
 
 		function stopMonitoring() {
@@ -225,7 +225,7 @@ return baseclass.extend({
 					refresh();
 				});
 			}).catch(function() {
-				showStatus(_('Unable to read update progress. Reconnecting...'), 'error');
+				showStatus(_('无法读取更新进度，正在重连…'), 'error');
 			});
 		}
 
@@ -248,9 +248,9 @@ return baseclass.extend({
 				if (result.result !== 0) {
 					stopMonitoring();
 					refresh();
-					showStatus(result.result === 3 ? _('Release information has changed or expired. Check for updates again.') :
-						result.result === 5 ? _('The installed version has changed. Check for updates again.') :
-						_('Unable to start the update. Check for updates and try again.'), 'error');
+					showStatus(result.result === 3 ? _('发布信息已变化或过期，请重新检查更新。') :
+						result.result === 5 ? _('已安装版本已变化，请重新检查更新。') :
+						_('无法启动更新，请重新检查更新。'), 'error');
 					if (result.result === 3 || result.result === 5) {
 						state.can_upgrade = false;
 						installButton.hidden = true;
@@ -268,7 +268,7 @@ return baseclass.extend({
 				starting = false;
 				// A lost reply does not mean the worker failed to start. Poll before
 				// allowing another installation request.
-				showStatus(_('Unable to read update progress. Reconnecting...'), 'error');
+				showStatus(_('无法读取更新进度，正在重连…'), 'error');
 			});
 		}
 
@@ -278,20 +278,20 @@ return baseclass.extend({
 				return;
 			confirming = true;
 			refresh();
-			ui.showModal(_('Update Argon to %s?').format(remote.version), [
-				E('p', {}, _('The theme will be updated using the system package manager. Your Argon settings will be preserved.')),
+			ui.showModal(_('将 Argon 更新到 %s？').format(remote.version), [
+				E('p', {}, _('将通过系统包管理器更新主题，Argon 的设置会保留。')),
 				E('div', { 'class': 'right' }, [
 					E('button', { 'type': 'button', 'class': 'btn', 'click': function() {
 						confirming = false;
 						ui.hideModal();
 						refresh();
-					} }, _('Cancel')),
+					} }, _('取消')),
 					' ',
 					E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-action', 'click': function() {
 						confirming = false;
 						ui.hideModal();
 						return install();
-					} }, _('Update now'))
+					} }, _('立即更新'))
 				])
 			]);
 		}
@@ -327,7 +327,7 @@ return baseclass.extend({
 			monitor();
 		refresh();
 		return E('div', { 'class': 'cbi-section', 'id': 'argon-update' }, [
-			E('h3', {}, _('Theme updates')), content
+			E('h3', {}, _('主题更新')), content
 		]);
 	}
 });

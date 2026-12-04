@@ -539,7 +539,7 @@
 	/* 底部只留一个“桌面”，居中放在原来“无线”那一格的位置。
 	   其余四个（接口/概览/系统）走右上角菜单和宫格，不再占底部。 */
 	var TABS = [
-		{ icon: 'home', seg: ['admin', 'services', 'pocket2', 'home'], test: function (p) { return p[1] === 'services' && p[2] === 'pocket2'; } }
+		{ icon: 'home', seg: ['admin', 'themes', 'pocket2'], test: function (p) { return p[1] === 'themes' && p[2] === 'pocket2'; } }
 	];
 
 	function path() {
@@ -3228,8 +3228,8 @@
 		/* 有 luci.js 时用 L.url；万一被换掉也还能自己拼一条 */
 		var base = (location.pathname.match(/^(.*?\/cgi-bin\/luci)/) || [])[1] || '/cgi-bin/luci';
 		var target = (typeof L !== 'undefined' && L.url)
-			? L.url('admin', 'services', 'pocket2', 'home')
-			: base + '/admin/services/pocket2/home';
+			? L.url('admin', 'themes', 'pocket2')
+			: base + '/admin/themes/pocket2';
 
 		location.replace(target);
 		return true;

@@ -15,7 +15,7 @@
 	const act = dispatched?.action ?? {};
 	const viewid = act.path ?? act.name ?? '';
 	const on_desk_view = type(viewid) == 'string' && substr(viewid, 0, 8) == 'pocket2/';
-	const is_desk = authed && (dpath[1] == 'pocket2' || (dpath[1] == 'services' && dpath[2] == 'pocket2') || on_desk_view);
+	const is_desk = authed && (dpath[1] == 'pocket2' || (dpath[1] == 'themes' && dpath[2] == 'pocket2') || on_desk_view);
 	const found = !!dispatched?.action?.type;
 	const page_title = !authed ? null : !found ? _('Not found') : (dispatched?.title ? striptags(_(dispatched.title)) : null);
 	const lang = entityencode(dispatcher.lang ?? 'en', true);

@@ -1,11 +1,11 @@
 #!/bin/sh
-# 固件首次启动：Argon 为默认主题，Pocket2 作为第二主题登记
+# 固件首次启动：登记 Argon / Pocket2 两套主题；未选过主题时默认 Argon（已选不覆盖）
 [ -f /etc/config/luci ] || exit 0
 
 uci -q get luci.themes >/dev/null 2>&1 || uci -q set luci.themes='internal'
 uci -q set luci.themes.Argon='/luci-static/argon'
 uci -q set luci.themes.Pocket2='/luci-static/pocket2'
-uci -q set luci.main.mediaurlbase='/luci-static/argon'
+[ -n "$(uci -q get luci.main.mediaurlbase)" ] || uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci -q commit luci
 
 rm -f /tmp/luci-indexcache* 2>/dev/null

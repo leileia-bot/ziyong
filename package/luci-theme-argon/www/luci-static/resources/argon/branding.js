@@ -21,7 +21,7 @@ return baseclass.extend({
 			favicon: L.resource('../argon/icon/favicon-32x32.png'),
 			logo: L.resource('../argon/img/argon.svg')
 		};
-		var labels = { favicon: _('Browser icon'), logo: _('Login logo') };
+		var labels = { favicon: _('浏览器图标'), logo: _('登录页 Logo') };
 		var available = state && state.result === 0;
 
 		function assetUrl(kind) {
@@ -57,11 +57,11 @@ return baseclass.extend({
 				});
 			}).then(function(result) {
 				if (result.result === 2)
-					throw new Error(_('Invalid PNG image or dimensions.'));
+					throw new Error(_('PNG 图片无效或尺寸不符。'));
 				if (result.result === 3)
-					throw new Error(_('Another update is running. Please try again.'));
+					throw new Error(_('另一项更新正在进行，请稍后再试。'));
 				if (result.result !== 0)
-					throw new Error(_('Unable to save custom branding.'));
+					throw new Error(_('无法保存自定义图标。'));
 				state = result;
 			}).catch(function(error) {
 				ui.addNotification(null, E('p', {}, error.message), 'error');
@@ -94,23 +94,23 @@ return baseclass.extend({
 				E('div', { 'class': 'argon-branding-row' }, [
 					preview,
 					E('div', { 'class': 'argon-branding-actions' }, [
-						action(kind, true, _('Upload PNG...')),
-						action(kind, false, _('Restore default'))
+						action(kind, true, _('上传 PNG…')),
+						action(kind, false, _('恢复默认'))
 					])
 				])
 			]);
 		});
 		var content = E('div', { 'class': 'argon-branding-content' }, [
-			E('p', {}, _('PNG images, 16–1024 pixels per side, up to 1 MiB. Browser icons must be square.')),
+			E('p', {}, _('PNG 图片，每边 16–1024 像素，最大 1 MiB。浏览器图标须为正方形。')),
 			E('div', { 'class': 'argon-branding-cards' }, cards),
-			action('both', true, _('Upload for both...')),
-			E('p', {}, _('Changes apply immediately. Reload open pages to update their icons.'))
+			action('both', true, _('同时上传两者…')),
+			E('p', {}, _('更改立即生效，请重新载入已打开的页面以更新图标。'))
 		]);
 		if (!available)
-			content.appendChild(E('p', { 'class': 'error' }, _('Unable to load custom branding. Reload this page or reinstall the theme.')));
+			content.appendChild(E('p', { 'class': 'error' }, _('无法加载自定义图标，请重新载入本页或重装主题。')));
 		refresh();
 		return E('div', { 'class': 'cbi-section', 'id': 'argon-branding' }, [
-			E('h3', {}, _('Custom branding')), content
+			E('h3', {}, _('自定义图标')), content
 		]);
 	}
 });

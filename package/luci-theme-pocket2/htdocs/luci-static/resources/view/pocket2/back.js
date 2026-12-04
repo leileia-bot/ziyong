@@ -19,7 +19,7 @@ return view.extend({
 	render: function () {
 		/* 已经在 Pocket2 里了（比如直接敲根地址），没必要再走一趟后端 */
 		if (document.body.classList.contains('p2-body')) {
-			window.location.replace(L.url('admin', 'services', 'pocket2', 'home'));
+			window.location.replace(L.url('admin', 'themes', 'pocket2'));
 			return E([]);
 		}
 
@@ -29,7 +29,7 @@ return view.extend({
 
 		callSetTheme('pocket2').then(function (r) {
 			if (r && r.ok) {
-				window.location.replace(L.url('admin', 'services', 'pocket2', 'home'));
+				window.location.replace(L.url('admin', 'themes', 'pocket2'));
 				return;
 			}
 			box.appendChild(E('p', { 'class': 'alert-message warning' },

@@ -46,7 +46,7 @@
 				<span class="brand-sub">{{ _('LuCI Web Interface') }}</span>
 				<button type="button" class="sidebar-close" aria-label="{{ entityencode(_('Close'), true) }}"></button>
 			</div>
-			<a class="sidenav-update" href="{{ dispatcher.build_url('admin/system/argon-config') }}">
+			<a class="sidenav-update" href="{{ dispatcher.build_url('admin/themes/argon-config') }}">
 				<span class="icon">
 					<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
 						<circle cx="12" cy="12" r="9"/>

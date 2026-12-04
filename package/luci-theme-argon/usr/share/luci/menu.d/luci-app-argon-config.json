@@ -1,6 +1,19 @@
 {
-	"admin/system/argon-config": {
-		"title": "Argon Config",
+	"admin/argon-home": {
+		"title": "主页",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "argon-home"
+		},
+		"depends": {
+			"acl": [
+				"luci-theme-argon"
+			]
+		}
+	},
+	"admin/themes/argon-config": {
+		"title": "Argon 设置",
 		"order": 90,
 		"action": {
 			"type": "view",
@@ -13,19 +26,6 @@
 			"uci": {
 				"argon": true
 			}
-		}
-	},
-	"admin/argon-home": {
-		"title": "Home",
-		"order": 1,
-		"action": {
-			"type": "view",
-			"path": "argon-home"
-		},
-		"depends": {
-			"acl": [
-				"luci-theme-argon"
-			]
 		}
 	}
 }

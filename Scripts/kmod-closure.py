@@ -11,6 +11,16 @@ import re, glob, os
 
 cfg = '.config'
 WIFI_MODE = os.environ.get('KMOD_WIFI', 'yes')
+# 多个 glob 冒号分隔；覆盖内核模块目录、mac80211 无线栈与平台包 Makefile（与 kmod-verify.py 同口径）
+MK_GLOBS = os.environ.get(
+    'KMOD_MK_GLOB',
+    ':'.join([
+        'package/kernel/linux/modules/*.mk',
+        'package/kernel/mac80211/*.mk',
+        'package/kernel/mac80211/Makefile',
+        'package/kernel/*/Makefile',
+    ]),
+)
 
 # NoWiFi 窄裁（方案 A）剔族：驱动 + 附属内核件 + 固件 + 板级校准。
 # 上游实证：这些只服务无线，无保留的有线/存储/代理包反向依赖；cfg80211/mac80211 空栈保留。
@@ -47,15 +57,21 @@ def parse_sel(path):
     return sel
 
 deps = {}
-for f in glob.glob('package/kernel/linux/modules/*.mk'):
+mk_files = []
+for g in MK_GLOBS.split(':'):
+    mk_files += sorted(glob.glob(g))
+mk_files = sorted(set(mk_files))
+for f in mk_files:
     txt = open(f, errors='ignore').read()
     for blk in re.split(r'\n(?=define KernelPackage)', txt):
-        m = re.match(r'define KernelPackage/([A-Za-z0-9_.+-]+)', blk)
+        first = blk.splitlines()[0].strip() if blk.strip() else ''
+        # 仅匹配主包定义；排除 /description /config /Default 等附属子块（子块名带斜杠后缀）
+        m = re.match(r'define KernelPackage/([A-Za-z0-9_.+-]+)$', first)
         if not m:
             continue
         name = 'kmod-' + m.group(1)
         dl = []
-        for line in re.findall(r'DEPENDS\s*:?=\s*(.*)', blk):
+        for line in re.findall(r'DEPENDS\s*\+?=\s*(.*)', blk):
             for tok in line.replace('\\', ' ').split():
                 if not tok.startswith('+'):
                     continue

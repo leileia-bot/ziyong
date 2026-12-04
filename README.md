@@ -124,6 +124,7 @@ Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快�
 - **本地手写包**：裸写 `luci-i18n-*` 符号会被 defconfig 丢弃；不走 `luci.mk` 的本地包识别不到 basename。openwrt 官方 luci feed 无 `luci-app-argon-config`，对应 i18n 包不存在，已不勾选。
 - **Makefile 打包**：recipe 里避免 shell `for` / `while` 循环变量（`$$f`），用逐文件显式 `INSTALL_BIN` / `CP`；历史上循环变量在打包流程落空导致 rpcd 文件缺失。
 - **内核槽硬阻断**：内核镜像超 12M 槽会实测失败并阻断发版，不在本轮自动重编；BTF 保留下需先瘦身内核或裁功能。
+- **持久 overlay 依赖 f2fs + loop 栈**：无独立 rootfs_data 分区时，fstools 在 rootfs 尾部空闲区建 loop 镜像兜底持久 overlay，默认格式 f2fs；需预装 `kmod-loop`（loop 设备）、`kmod-fs-f2fs`、`f2fs-tools`（mkf2fs / f2fsck / libf2fs）。缺任一环 loop 建不起来，overlay 降级 tmpfs `/tmp/root`，装包与改动重启即丢。
 - **NoWiFi 空栈**：保留 cfg80211 / mac80211 空协议栈是为保住 LuCI 网络页 / 状态页的 iwinfo 链；空栈不产生无线设备，首轮 manifest 需复核无 ath11k 残留。
 - **无线口径**：不固定第三方 / DD-WRT 无线固件；NoWiFi 变体不带 AP/STA 提供者（`wpad-openssl` 剔除），`hostapd-common` 公共库保留。
 - **Argon 本地包**：Argon 为本地裸 `package.mk` 包（非 luci.mk）；若并行主日志下复现编译失败，需单包 `V=s -j1` 留存子 make 日志排查。

@@ -1,4 +1,4 @@
-# ziyong1
+# ziyong
 
 京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx / `jdcloud_re-ss-01`，IPQ6000，1GB RAM / eMMC / 1×USB3）的固件仓库，以 kmod 仓骨架复刻，源码基线为 **OpenWrt 官方 master**。
 

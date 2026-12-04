@@ -1,39 +1,53 @@
 # ziyong
 
-京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx / `jdcloud_re-ss-01`，IPQ6000，1GB RAM / eMMC / 1×USB3）的固件仓库，以 kmod 仓骨架复刻，源码基线为 **OpenWrt 官方 master**。
+> **本仓库为个人自用，不提供对外支持，不保证兼容性与可用性。**
 
-预装：中文语言包、官方 `luci-theme-bootstrap`（LuCI 元依赖保留）、软件包管理插件 `luci-app-package-manager`，以及 **2合1 双主题** Argon 3.2.0（默认·雪山深色）+ Pocket2 1.201，配 `luci-app-themeswitch` 侧栏「主题」分组一键切换。
+京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx，`jdcloud_re-ss-01`，IPQ6018，1GB RAM / eMMC / 1×USB3）的固件仓库，源码基线为 **OpenWrt 官方 `openwrt/openwrt` master**。单一栈路线：无 NSS、开源 ath11k-ahb 栈、nftables/fw4、dnsmasq-full。
 
-## 两套配置
+预装中文语言与 LuCI 环境、软件包管理插件、网页终端、SQM 限速，以及 **2合1 双主题**：Argon 3.2.0（默认）+ Pocket2 1.201，侧栏「主题」分组通过 `luci-app-themeswitch` 一键切换。
+
+## 两套变体
 
 | 变体 | 配置名 | 说明 |
 |---|---|---|
-| WiFi-YES | `ax1800pro-wifi-yes` | 无线栈完整，固件用上游默认 `ath11k-firmware-ipq6018` |
-| WiFi-NO | `ax1800pro-wifi-no` | 窄裁只去 WiFi 模块（ath11k 驱动族 / 无线固件 / 板级校准），有线、USB、存储、代理链一律不动 |
+| WiFi-YES | `ax1800pro-wifi-yes` | 无线栈完整，无线固件用上游默认 `ath11k-firmware-ipq6018`，`wpad-openssl` 作 AP/STA 提供者 |
+| WiFi-NO | `ax1800pro-wifi-no` | 窄裁只剔 WiFi 驱动族 / 无线固件 / 板级校准；保留 cfg80211、mac80211 空协议栈与 iw/regdb 等用户态链，不产生无线设备；有线、USB、存储、代理链一律不动 |
 
-## 已定栈（只留一条路线）
+## 已定栈
 
 | 项 | 选择 |
 |---|---|
-| 源码 | openwrt/openwrt `master`（非 NSS），内核随源码浮动，不钉 commit |
-| 加速 | 纯软件，`qca-nss-*` 全关 |
-| 防火墙 | nftables / fw4（不用 iptables-legacy） |
-| DNS | dnsmasq-full（独占 53） |
+| 源码 | `openwrt/openwrt` `master`（非 NSS）；内核随源码浮动，不钉 commit |
+| 加速 | 纯软件，`qca-nss-*` / `kmod-nss-wifi-drv` / NSS 固件全关 |
+| 防火墙 | nftables / fw4（`firewall4` + `nftables-json`），不用 iptables-legacy / fw3 |
+| DNS | `dnsmasq-full` 独占 53，`dnsmasq` 不选 |
+| 包后端 | apk（非 opkg）；`apk-openssl` 钉 openssl 后端，剔 mbedtls / wolfssl 变体 |
+| iproute2 | `ip-full` 替换上游默认 `ip-tiny`（二者互斥，同 PROVIDES=ip）；tc 保持默认不动 |
 | 主题 | Argon 3.2.0（默认）+ Pocket2 1.201（可切换），`luci-app-themeswitch` 总览页切换；`luci-theme-bootstrap` 作为 LuCI 元依赖保留 |
-| U盘 | ext4 + vfat + exfat + ntfs3 |
-| 分区 | 内核槽 12M、根分区 2048M |
-| ZRAM | zram-swap（内存一半，1GB RAM → 512MiB，不写死小值） |
-| BTF | 保留（完整调试信息 + .BTF 段） |
-| 无线固件 | 上游默认 `ath11k-firmware-ipq6018`，不固定第三方固件 |
+| U盘 | ext4 + vfat + exfat + ntfs3（含 UAS、usb-storage） |
+| 分区 | 内核槽 12M（12288k，workflow 打补丁）、根分区 2048M、squashfs + overlay |
+| 内存 | `zram-swap`（默认内存一半，1GB RAM → 512MiB，不写死小值） |
+| BTF | 保留完整调试信息 + `.BTF` 段，`DEBUG_INFO_REDUCED` 必须关 |
+| 无线固件 | 上游默认 `ath11k-firmware-ipq6018`，不固定第三方 / DD-WRT 固件 |
 | Feeds | 精选 packages / luci / routing；不拉 telephony / video / pon |
-| iproute2 | `ip-full` 替换上游默认 `ip-tiny`（二者互斥，同 PROVIDES=ip）；openclash 等代理面板要求 ip-full；tc 变体保持默认不动 |
+| 诊断底座 | `xdp-sockets-diag`、`inet-diag`、`netlink-diag`（dae/daed 等 eBPF 与连接诊断用） |
 
-## 工作流（公用核心 + 两个入口）
+## 预装清单（base 碎片，YES/NO 共用）
 
-编译逻辑全在公用核心，入口只做选配置 / 矩阵。
+- **中文 / LuCI**：`luci-i18n-base-zh-cn`、`LUCI_LANG_zh_Hans`、`luci`、`luci-ssl`、`luci-theme-bootstrap`、`luci-app-firewall`
+- **包管理**：`luci-app-package-manager`（图形安装 / 卸载 / 升级 / 源管理）
+- **双主题**：`luci-theme-argon`、`luci-theme-pocket2`、`luci-app-themeswitch`
+- **网页终端**：`ttyd`、`luci-app-ttyd`、`luci-i18n-ttyd-zh-cn`
+- **QoS**：`luci-app-sqm`、`sqm-scripts`（纯用户态 + tc + cake + ifb，不靠 sched-connmark 分流）
+- **命令行工具**：`wget-ssl`、`ucode-mod-math`、`flock`、`coreutils`(+`timeout`)、`jsonfilter`、`ca-bundle`、`openssl-util`、`coreutils-base64`
+- **存储 / 内存**：`block-mount`、usb-storage(+uas)、ext4/vfat/exfat/ntfs3、`e2fsprogs`、`zram-swap`
 
-- **`WRT-TEST`**：单选入口，下拉选 YES 或 NO，单独编一个。
-- **`QCA-ALL`**：并行入口，matrix 同时跑 YES + NO 两个 job，一次出两套。
+## 工作流
+
+编译逻辑全在公用核心，入口只做选配置 / 矩阵。**无 push / pull_request 触发，推送 main 不会自动编译**；除 `QCA-ALL` 月度 cron 外均为手动 `workflow_dispatch`。
+
+- **`WRT-TEST`**：单选入口，下拉选 YES 或 NO，单独编一个；可只出 `.config` 做冲突筛查（`TEST`）。
+- **`QCA-ALL`**：并行入口，matrix 同时跑 YES + NO 两个 job，一次出两套；每月 1 号 00:00 UTC 自动跑一次。
 - **`WRT-CORE`**：`workflow_call` 公用核心，不在 Actions 页面直接运行，被上面两个入口调用。
 
 入口参数：
@@ -43,53 +57,74 @@
 - `PACKAGE`：手动追加包，换行或逗号分隔；逐行写成 `CONFIG_PACKAGE_<pkg>=y` 进 `.config`，留空不追加
 - `TEST`：只生成 `.config` 并打印冲突检查，不编译
 
-## 结构
+## Release 策略
+
+- 每个变体（YES / NO）分别发布 Release，tag 格式 `{config}-YYYYMMDD-HHMMSS`（北京时间）。
+- **每变体仅保留最近 2 个时间戳 Release**；早于 2 个的旧 Release 与对应 tag 由工作流自动清理。
+- `{config}-latest` 为浮动标签，始终指向最新一批对应 commit，不计入 2 个保留位。
+
+## 目录结构
 
 ```
-.github/workflows/WRT-CORE.yml       公用编译核心（workflow_call）
-.github/workflows/WRT-TEST.yml       单选入口（下拉 YES/NO）
-.github/workflows/QCA-ALL.yml        并行入口（matrix 两套变体）
-Config/ax1800pro-base.txt            共用基线（平台/设备/分区/U盘/ZRAM/SQM…）
-Config/ax1800pro-wifi-yes.txt         WiFi 变体碎片
-Config/ax1800pro-wifi-no.txt          NoWiFi 窄裁碎片（只剔无线族）
-Config/kmod-cut-extra.txt             无硬件驱动精确剔除名单
-Config/target_*.txt                    包名 / 内建 / 独立模块基准表（首轮编译复核）
-Config/kmod-audit-guide.md             kmod 隐式依赖与 .ko 对账体系说明（两层依赖 / 四表 / 六脚本 / 回填清单）
-Scripts/                               闭环对账 / 三路对账 / 筛查 / 双表校验 / 符号对账
-Docs/reference-WRT_autocompile.md      外部参考库调研（模板结构 / 流程 / 可借鉴点与不可照搬项）
-Tools/pack-repo.sh                     旧分层打包参考（核心 Collect 实际平铺单层 packages/，本脚本未被 workflow 调用）
+.github/workflows/WRT-CORE.yml        公用编译核心（workflow_call）
+.github/workflows/WRT-TEST.yml       单选入口（下拉 YES/NO，可 TEST）
+.github/workflows/QCA-ALL.yml        并行入口（matrix 双变体 + 月度 cron）
+
+Config/ax1800pro-base.txt             共用基线（平台/设备/分区/U盘/ZRAM/SQM…）
+Config/ax1800pro-wifi-yes.txt         WiFi 变体碎片（wpad-openssl）
+Config/ax1800pro-wifi-no.txt           NoWiFi 窄裁碎片（剔无线族，留空协议栈）
+Config/kmod-cut-extra.txt              无硬件驱动精确剔除名单
+Config/target_builtin.txt              内建包基准表（首轮编译复核）
+Config/target_kmod.txt                 kmod 包名基准表
+Config/target_module.txt               独立模块基准表
+Config/kmod-audit-guide.md             kmod 隐式依赖与 .ko 对账体系说明
+
+Scripts/kmod-allmods.py                候选 kmod 展开 =m 入离线包
+Scripts/kmod-closure.py                包级闭环：救回保护链 / 剔孤儿
+Scripts/kmod-exports.py                从 .ko 反提外置模块导出符号并入 symvers
+Scripts/kmod-audit.py                  三路 .ko 清单对账
+Scripts/kmod-screen.py                 包级正反向依赖图筛查（只读报表）
+Scripts/kmod-verify.py                 包名 / 内建 / 独立三表强校验
+Scripts/kmod-symbol-audit.py           符号级隐式边对账
+
+package/luci-theme-argon               Argon 3.2.0 主题包（本地裸 package.mk）
+package/luci-theme-pocket2             Pocket2 1.201 主题包
+package/luci-app-themeswitch           侧栏「主题」分组总览切换器（rpcd luci.themeswitch）
+
+files/etc/rc.local                     无线后置兜底（S95done 后 sleep 15 写 CN/ch36/HE80；仅 yes）
+files/etc/init.d/wifi-default          首启无线预置（延迟 15s、一次；no 变体剔除）
+files/etc/init.d/usb-repo              U 盘离线源开机入口（S96）
+files/etc/rc.d/S96usb-repo / S98wifi-default  开机兜底软链
+files/etc/uci-defaults/99-theme-default  未设默认主题时兜底固定 Argon
+files/usr/sbin/usb-repo-scan           U 盘自动化核心：挂载 + 扫描写离线源
+files/etc/hotplug.d/block/20-usb-repo  运行中拔插触发（add 挂载写源 / remove 卸载清源）
+
+Tools/pack-repo.sh                     旧分层打包参考（Collect 实际平铺单层 packages/，本脚本未被 workflow 调用）
 usb-repo/check-repo.sh                 旁路离线源体检脚本（只读诊断，不进固件主链路）
-files/etc/rc.local                     无线后置兜底（S95done 后 sleep 15 写 CN/ch36/HE80 ｜ CN/ch1/HE20，仅 yes 变体）
-files/usr/sbin/usb-repo-scan           U 盘自动化核心：挂载 /dev/sdX 分区 + 扫描写离线源（开机 / 拔插复用）
-files/etc/hotplug.d/block/20-usb-repo   运行中拔插触发（add 挂载写源 / remove 卸载清源）
-files/etc/init.d/usb-repo + rc.d/S96usb-repo  开机兜底入口（两版通用，NO 变体删 rc.local 后仍生效）
+Docs/reference-WRT_autocompile.md      外部参考库调研（模板结构 / 流程 / 可借鉴与不可照搬项）
+Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快照与定制口径）
 ```
 
-## 离线源
+## U 盘离线源
 
-- 预置链路：`usb-repo-scan` 核心脚本被开机 init（S96）与 hotplug 钩子复用；插盘/开机自动挂载 `/dev/sdX` 并写 `/etc/apk/repositories.d/local-usb.list`（apk 新体系，不覆盖线上源）。
+- 预置链路：`usb-repo-scan` 被开机 init（S96）与 hotplug 钩子复用；插盘 / 开机自动挂载 `/dev/sdX` 并写 `/etc/apk/repositories.d/local-usb.list`（apk 新体系，不覆盖线上源）。
 - 识别单层 `packages/`（`.apk` + `packages.adb` 同目录），兼容分层 `repo/{base,libs,luci,packages,kmods/<ver>}`。
 - **源 URL 必须直接指向索引文件** `file://<挂载点>/packages/packages.adb`；只写到目录会被 apk 按老规则探测 `APKINDEX.tar.gz`，认不到 `packages.adb`。
 - kmod 与固件同批产出，换固件后需重下；跨固件版本 vermagic 不匹配会 `invalid module format`。
 
 ## 脚本接入说明
 
-- **编译核心自动调用**：`kmod-allmods.py`（候选 kmod 展开 `=m` 入离线包）、`kmod-closure.py`（包级闭环，救回保护链 / 剔孤儿，按 `KMOD_WIFI` 跳过 NoWiFi 无线命根断言）、`kmod-exports.py`（从 .ko 反提外置模块导出符号并入 symvers，补齐无线/qmi/michael 边）、`kmod-audit.py`（三路 .ko 清单对账）。
-- **离线复核，不挂自动流程**：`kmod-screen.py`（包级正反向依赖图筛查，只读报表）、`kmod-verify.py`（包名 / 内建 / 独立三表强校验）、`kmod-symbol-audit.py`（符号级隐式边对账）。
+- **编译核心自动调用**：`kmod-allmods.py`（候选 kmod 展开 `=m`）、`kmod-closure.py`（包级闭环，按 `KMOD_WIFI` 跳过 NoWiFi 无线命根断言）、`kmod-exports.py`（反提外置模块导出符号）、`kmod-audit.py`（三路 .ko 对账）。
+- **离线复核，不挂自动流程**：`kmod-screen.py`（依赖图筛查）、`kmod-verify.py`（三表强校验）、`kmod-symbol-audit.py`（符号级对账）。
 - 两层依赖口径、四张基准表、数据流与离线复跑命令见 `Config/kmod-audit-guide.md`。
 
-## 待办与已知项
+## 注意事项与已知项
 
-**首轮待回收核对**
-
-- TEST 模式先出 `.config`：确认 `luci-i18n-base-zh-cn`、`LUCI_LANG_zh_Hans`、`luci-theme-bootstrap`、`luci-app-package-manager`、`luci-theme-argon`、`luci-theme-pocket2`、`luci-app-themeswitch` 均选中，无缺依赖 / 不可用 / 冲突警告。
-- 正式编译回收 manifest：Argon 版本应为 `3.2.0-8`、Pocket2 `1.201`，双主题、切换器与包管理插件在位；rootfs 内 Argon 皮肤指纹 `argon-skin.css` / `argon-login.css` 在位，`admin/themes`、`admin/themes/argon`、`admin/themes/argon-config`、`admin/themes/pocket2` 菜单与视图齐全。
-
-**已知风险**
-
-- Argon 为本地裸 `package.mk` 包（非 luci.mk），历史上在并行主日志下出现过编译失败、根因待定位；若复现需单包 `V=s -j1` 留存子 make 日志排查。
-- openwrt 官方主干与 immortalwrt 的无线 / NSS 适配口径不同，NoWiFi 残留空栈与板级数据需首轮 manifest 复核。
-
-**真机遗留**
-
-- 首启 / 恢复出厂后默认主题落 Argon、Pocket2 可切换；无线首启预置（`wifi-default`）落参不掉。
+- **apk 体系**：固件包后端是 apk（APKv2，魔数 `ADBd`），本地无 apk-tools / zstd 时解不开，不要按 opkg 老包格式取 control。
+- **本地手写包**：裸写 `luci-i18n-*` 符号会被 defconfig 丢弃；不走 `luci.mk` 的本地包识别不到 basename。openwrt 官方 luci feed 无 `luci-app-argon-config`，对应 i18n 包不存在，已不勾选。
+- **Makefile 打包**：recipe 里避免 shell `for` / `while` 循环变量（`$$f`），用逐文件显式 `INSTALL_BIN` / `CP`；历史上循环变量在打包流程落空导致 rpcd 文件缺失。
+- **内核槽硬阻断**：内核镜像超 12M 槽会实测失败并阻断发版，不在本轮自动重编；BTF 保留下需先瘦身内核或裁功能。
+- **NoWiFi 空栈**：保留 cfg80211 / mac80211 空协议栈是为保住 LuCI 网络页 / 状态页的 iwinfo 链；空栈不产生无线设备，首轮 manifest 需复核无 ath11k 残留。
+- **无线口径**：不固定第三方 / DD-WRT 无线固件；NoWiFi 变体不带 AP/STA 提供者（`wpad-openssl` 剔除），`hostapd-common` 公共库保留。
+- **Argon 本地包**：Argon 为本地裸 `package.mk` 包（非 luci.mk）；若并行主日志下复现编译失败，需单包 `V=s -j1` 留存子 make 日志排查。
+- **基线浮动**：源码跟随 openwrt master，内核大版本 / 包名可能浮动；`generic/config-6.*` 基线找不到或必备提供者缺失时，编译步骤会显式报错退出。

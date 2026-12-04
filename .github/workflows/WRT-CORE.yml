@@ -49,10 +49,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: 检出仓库
         uses: actions/checkout@v4
 
-      - name: 解析变体（按配置名尾部 -yes/-no 判定 WIFI_MODE）
+      - name: 解析变体
         run: |
           case "$WRT_CONFIG" in
             *-no) echo "WIFI_MODE=no" >> "$GITHUB_ENV" ;;
@@ -60,7 +60,7 @@ jobs:
           esac
           echo "变体: $WRT_CONFIG → WIFI_MODE=$WIFI_MODE"
 
-      - name: Prepare Host
+      - name: 准备编译环境
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -75,13 +75,13 @@ jobs:
           sudo timedatectl set-timezone Asia/Shanghai
           echo "WRT_DATE=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> $GITHUB_ENV
 
-      - name: Clone Source
+      - name: 拉取源码
         run: |
           git clone --depth=1 --single-branch -b "$WRT_BRANCH" "$WRT_REPO" ./wrt
           cd ./wrt
           echo "SRC_HASH=$(git rev-parse HEAD)" >> $GITHUB_ENV
 
-      - name: Restore Build Cache
+      - name: 恢复编译缓存
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -92,7 +92,7 @@ jobs:
           restore-keys: |
             openwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-
 
-      - name: Feeds（精选：packages / luci / routing，不拉 telephony/video/pon）
+      - name: 拉取精选 Feeds
         run: |
           cd ./wrt
           # 只保留 packages/luci/routing 数据源，剔除 telephony/video/pon，避免全量拉索引
@@ -104,12 +104,12 @@ jobs:
             ./scripts/feeds install -a -p "$f"
           done
 
-      - name: 拷贝本库自带 package（若有）
+      - name: 拷贝本库软件包
         run: |
           cd ./wrt
           [ -d ../package ] && find ../package -mindepth 1 -maxdepth 1 -exec cp -r {} ./package/ \; || true
 
-      - name: Kernel Slot（12M，设备实测可用）
+      - name: 调整内核槽 12M
         run: |
           cd ./wrt
           MK=./target/linux/qualcommax/image/ipq60xx.mk
@@ -117,7 +117,7 @@ jobs:
           grep -n "KERNEL_SIZE" "$MK" | head
           grep -q "KERNEL_SIZE := 12288k" "$MK" || { echo "失败: 内核槽没改成 12288k"; exit 1; }
 
-      - name: 校验 DTS 板级 variant 与 board-2 条目一致（JDC-RE-SS-01，无尾 m）
+      - name: 校验板级 DTS 与 variant
         run: |
           cd ./wrt
           DTS=$(find ./target/linux/qualcommax -name 'ipq6000-re-ss-01.dts' | head -1)
@@ -128,7 +128,7 @@ jobs:
           grep -n "calibration-variant" "$DTS"
           grep -q 'JDC-RE-SS-01"' "$DTS" || { echo "失败: DTS variant 不是 JDC-RE-SS-01"; exit 1; }
 
-      - name: Apply Config
+      - name: 合并配置
         run: |
           cd ./wrt
           mkdir -p ./files
@@ -276,7 +276,7 @@ jobs:
           echo "选中 kmod (y): $(grep -c '^CONFIG_PACKAGE_kmod.*=y' .config)"
           echo "模块 kmod (m): $(grep -c '^CONFIG_PACKAGE_kmod.*=m' .config)"
 
-      - name: 断言 / BTF / 校验
+      - name: 断言与 BTF 校验
         run: |
           cd ./wrt
           # BTF：完整调试信息 + .BTF 段编进内核；REDUCED 必须关，否则 pahole 失败
@@ -331,7 +331,7 @@ jobs:
           fi
           grep -q "^CONFIG_PACKAGE_kmod-nss-wifi-drv=y" .config && { echo "失败: NSS 驱动仍在"; exit 1; } || echo "OK: NSS 驱动未选中"
 
-      - name: 整族依赖闭环（剔除依赖方，防打包缺 .ko）
+      - name: kmod 依赖闭环
         run: |
           cd ./wrt
           KMOD_WIFI="$WIFI_MODE" \
@@ -339,7 +339,7 @@ jobs:
           echo "闭环后 kmod 内建: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config)"
           echo "闭环后 kmod 独立: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
 
-      - name: 冲突筛查（仅 TEST）
+      - name: 配置冲突筛查（仅 TEST）
         if: ${{ inputs.WRT_TEST }}
         run: |
           cd ./wrt
@@ -358,13 +358,13 @@ jobs:
           echo "=== [6] 体积预估 ==="
           grep -E "^CONFIG_TARGET_ROOTFS_PARTSIZE" .config || true
 
-      - name: Download
+      - name: 下载依赖包
         if: ${{ !inputs.WRT_TEST }}
         run: |
           cd ./wrt
           make download -j$(nproc) || make download -j1
 
-      - name: Compile
+      - name: 编译固件
         if: ${{ !inputs.WRT_TEST }}
         run: |
           cd ./wrt
@@ -410,7 +410,7 @@ jobs:
             exit 1
           fi
 
-      - name: Save Build Cache
+      - name: 保存编译缓存
         if: ${{ success() && !inputs.WRT_TEST }}
         uses: actions/cache/save@v4
         with:
@@ -420,7 +420,7 @@ jobs:
             ./wrt/staging_dir/toolchain-*
           key: openwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ github.run_id }}
 
-      - name: 内核体积实测（超 12M 槽硬失败，不发版）
+      - name: 实测内核体积
         if: ${{ !inputs.WRT_TEST }}
         run: |
           cd ./wrt
@@ -459,7 +459,7 @@ jobs:
           fi
           echo "kmod 内建: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config)  独立: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
 
-      - name: 核对无线固件已落地（仅 WiFi 变体）
+      - name: 核对无线固件（仅 WiFi）
         if: ${{ !inputs.WRT_TEST && env.WIFI_MODE != 'no' }}
         run: |
           cd ./wrt
@@ -469,14 +469,14 @@ jobs:
           [ -n "$FW" ] || { echo "失败: 未找到 IPQ6018 固件目录"; exit 1; }
           echo "OK: 上游 IPQ6018 无线固件已落地"
 
-      - name: 备份 .config（TEST 与正式编译均保留）
+      - name: 备份 .config
         if: always()
         run: |
           cd ./wrt
           mkdir -p ./upload/firmware
           cp -f .config ./upload/firmware/Config-"$WRT_CONFIG"-"$WRT_DATE".txt
 
-      - name: Collect（固件 + kmod 离线包，仅正式编译）
+      - name: 收集固件与离线包
         if: ${{ !inputs.WRT_TEST }}
         run: |
           cd ./wrt
@@ -497,7 +497,7 @@ jobs:
           ls -1 ./upload/packages | wc -l
           ls -lh ./upload/*.zip || true
 
-      - name: 落内核符号依赖表（Module.symvers / modules.dep）
+      - name: 采集内核符号依赖表
         if: ${{ !inputs.WRT_TEST }}
         run: |
           cd ./wrt
@@ -567,7 +567,7 @@ jobs:
           echo "收集内核 .ko: $(wc -l < "$OUT/ko.list" 2>/dev/null || echo 0) 个；ko-depends: $(wc -l < "$OUT/ko-depends.txt" 2>/dev/null || echo 0)"
           python3 "${{ github.workspace }}/Scripts/kmod-audit.py" "$OUT"
 
-      - name: Upload Kmod Deps
+      - name: 上传 kmod 依赖表
         if: ${{ !inputs.WRT_TEST }}
         uses: actions/upload-artifact@v4
         with:
@@ -575,14 +575,14 @@ jobs:
           path: ./wrt/upload/kmoddeps/
           retention-days: 30
 
-      - name: Upload Build Log
+      - name: 上传编译日志（失败时）
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-log-${{ github.run_id }}-${{ env.WRT_CONFIG }}
           path: ./wrt/logs/
 
-      - name: Upload Images Artifact
+      - name: 上传固件产物
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -590,7 +590,7 @@ jobs:
           path: ./wrt/upload/firmware/
           retention-days: 7
 
-      - name: Release（固件 + kmod 离线包，按变体分页）
+      - name: 发布 Release
         if: ${{ success() && !inputs.WRT_TEST }}
         uses: softprops/action-gh-release@v2
         with:
@@ -612,7 +612,7 @@ jobs:
             刷机用 *sysupgrade.bin（保留配置升级）或 *factory.bin（首次/救砖）。
             kmod-*.zip 为同批离线包，解开即 U 盘 repo 目录；kmod 与固件同批产出，换固件后需重下。
 
-      - name: 清理同变体历史 Release（出新删旧，仅留本批 + latest）
+      - name: 清理历史 Release（保留最近 2 个）
         if: ${{ success() && !inputs.WRT_TEST }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -622,7 +622,7 @@ jobs:
           token  = os.environ['GITHUB_TOKEN']
           repo   = os.environ['GITHUB_REPOSITORY']
           cfg    = os.environ['WRT_CONFIG']
-          cur    = f"{cfg}-{os.environ['WRT_DATE']}"
+          keep   = 2
           prefix = f"{cfg}-"
           base   = f"https://api.github.com/repos/{repo}"
 
@@ -650,18 +650,20 @@ jobs:
                   break
               page += 1
 
-          for r in rels:
-              tag = r['tag_name']
-              if not tag.startswith(prefix):
-                  continue
-              if tag == cur or tag.endswith('-latest'):
-                  continue
-              print(f"  清旧 release {tag}")
+          # 仅本变体时间戳 tag；-latest 为浮动标签，不参与保留/清理
+          cands = [r for r in rels
+                   if r['tag_name'].startswith(prefix) and not r['tag_name'].endswith('-latest')]
+          # tag 后缀为 YYYYMMDD-HHMMSS，字典序即时间序；新→旧排序后保留前 keep 个
+          cands.sort(key=lambda r: r['tag_name'][len(prefix):], reverse=True)
+          keep_tags = [r['tag_name'] for r in cands[:keep]]
+          for r in cands[keep:]:
+              print(f"  清旧 release {r['tag_name']}")
               api('DELETE', f"{base}/releases/{r['id']}")
-              api('DELETE', f"{base}/git/refs/tags/{tag}")
+              api('DELETE', f"{base}/git/refs/tags/{r['tag_name']}")
+          print(f"  保留最近 {keep} 个：{', '.join(keep_tags) if keep_tags else '无'}")
           PY
 
-      - name: Push Floating Latest Tag
+      - name: 更新 latest 标签
         if: ${{ success() && !inputs.WRT_TEST }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

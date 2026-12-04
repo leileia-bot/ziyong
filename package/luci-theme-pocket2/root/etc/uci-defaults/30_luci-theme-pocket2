@@ -1,0 +1,16 @@
+#!/bin/sh
+# 只登记主题，不抢默认：默认主题由 99-theme-default 决定（Argon）
+[ -f /etc/config/luci ] || exit 0
+
+uci -q get luci.themes >/dev/null 2>&1 || uci -q set luci.themes='internal'
+uci -q set luci.themes.Pocket2='/luci-static/pocket2'
+
+# 只有当前没有任何默认主题时才接管（单独装这个包的情况）
+[ -n "$(uci -q get luci.main.mediaurlbase)" ] || \
+	uci -q set luci.main.mediaurlbase='/luci-static/pocket2'
+
+uci -q commit luci
+
+rm -f /tmp/luci-indexcache* 2>/dev/null
+rm -rf /tmp/luci-modulecache 2>/dev/null
+exit 0

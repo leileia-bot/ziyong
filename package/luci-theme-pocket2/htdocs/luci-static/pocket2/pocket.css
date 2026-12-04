@@ -1,0 +1,3590 @@
+/*! pocket2 1.0 */
+
+/* ==========================================================================
+   Pocket 2 —— 从零写的 LuCI 主题。
+   两条纪律：
+   1. 不用 background-attachment: fixed、不用 backdrop-filter。
+      这两样在移动端 WebView 上会让整页重绘、背景丢失，是上一版所有怪问题的来源。
+   2. 桌面模式不靠 body class 切换显示，tab 栏在服务端就不输出。
+   ========================================================================== */
+
+:root {
+	--bg: #0a0816;
+	--s1: #141124;
+	--s2: #1b1630;
+	--s3: #241d3d;
+	--line: rgba(255, 255, 255, .075);
+	--line2: rgba(255, 255, 255, .12);
+	--tx: #f2f0ff;
+	--tx2: #a9a3c4;
+	--tx3: #6f688c;
+	--ac: #8b6cff;
+	--ac2: #5b7bff;
+	--ok: #3ddc9a;
+	--warn: #ffb44d;
+	--err: #ff5d6c;
+	--r: 18px;
+	--ease: cubic-bezier(.2, .8, .25, 1);
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html {
+	-webkit-text-size-adjust: 100%;
+	background: var(--bg);
+}
+
+body {
+	margin: 0;
+	/* 横向手势留给代码处理，否则浏览器一接管就发 pointercancel，边缘滑永远起不来 */
+	touch-action: pan-y;
+	/* 透明，让壁纸层露出来；真正的底色在 html 上兜着 */
+	background: transparent;
+	color: var(--tx);
+	font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+		"Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+	-webkit-font-smoothing: antialiased;
+	-webkit-tap-highlight-color: transparent;
+}
+
+/* LuCI 自带组件的配色都走这组变量。覆盖在 body 上，权重比 :root 高，
+   不会被后加载的 cascade.css 抢回去。不这么做，接口页那种饱和绿/红会非常刺眼。 */
+html body {
+	--background-color-high: #1b1630;
+	--background-color-medium: #141124;
+	--background-color-low: #100d1e;
+	--text-color-high: #f2f0ff;
+	--text-color-medium: #a9a3c4;
+	--text-color-low: #6f688c;
+	--border-color-high: rgba(255, 255, 255, .16);
+	--border-color-medium: rgba(255, 255, 255, .1);
+	--border-color-low: rgba(255, 255, 255, .06);
+	--success-color-high: #2f9e74;
+	--success-color-medium: #256f55;
+	--success-color-low: rgba(61, 220, 154, .18);
+	--danger-color-high: #b8414e;
+	--danger-color-medium: #8d3540;
+	--danger-color-low: rgba(255, 93, 108, .18);
+	--warning-color-high: #b07a33;
+	--warning-color-low: rgba(255, 180, 77, .18);
+	--primary-color-high: #6b53d6;
+	--primary-color-medium: #8b6cff;
+	--primary-color-low: #5b7bff;
+}
+
+a { color: var(--ac); text-decoration: none; }
+a:hover { text-decoration: none; }
+
+h1, h2, h3, h4 { margin: 0; font-weight: 660; letter-spacing: -.2px; }
+
+img { max-width: 100%; }
+
+::selection { background: rgba(139, 108, 255, .35); }
+
+/* 无障碍跳过链接 */
+.p2-skip {
+	position: absolute;
+	left: -9999px;
+	top: 0;
+	z-index: 999;
+	padding: 8px 14px;
+	background: var(--ac);
+	color: #fff;
+	border-radius: 0 0 10px 0;
+}
+
+.p2-skip:focus { left: 0; }
+
+/* ---------------------------------------------------------------- 顶栏 */
+.p2-bar {
+	position: sticky;
+	top: 0;
+	z-index: 50;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: calc(env(safe-area-inset-top) + 10px) 12px 10px;
+	background: rgba(13, 10, 26, .9);
+	border-bottom: 1px solid var(--line);
+	-webkit-backdrop-filter: none;
+}
+
+.p2-bar.is-free { background: transparent; border-bottom: 0; }
+
+.p2-ico {
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 38px;
+	height: 38px;
+	padding: 0;
+	border: 0;
+	border-radius: 12px;
+	background: none;
+	color: var(--tx2);
+	cursor: pointer;
+	transition: background .15s, color .15s;
+}
+
+.p2-ico:hover { background: var(--s2); color: var(--tx); }
+.p2-ico:active { transform: scale(.94); }
+.p2-ico svg { width: 22px; height: 22px; }
+
+.p2-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 16px;
+	font-weight: 660;
+	text-align: center;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.p2-logo {
+	display: grid;
+	place-items: center;
+	width: 38px;
+	height: 38px;
+}
+
+/* ---------------------------------------------------------------- 内容 */
+.p2-main {
+	position: relative;
+	z-index: 1;
+	font-size: 13.5px;
+	max-width: 900px;
+	margin: 0 auto;
+	padding: 12px 12px calc(126px + env(safe-area-inset-bottom));
+}
+
+.p2-card {
+	padding: 14px;
+	margin-bottom: 12px;
+	background: rgba(20, 17, 36, .58);
+	border: 1px solid rgba(255, 255, 255, .08);
+	border-radius: var(--r);
+}
+
+.p2-card > h3 {
+	margin: 0 0 12px;
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: .06em;
+	text-transform: uppercase;
+	color: var(--tx3);
+}
+
+/* ---------------------------------------------------------------- 底部 tab */
+.p2-tabs {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 70;
+	display: flex;
+	align-items: stretch;
+	padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+	background: #0d0a1a;
+	border-top: 1px solid var(--line);
+}
+
+.p2-tab {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	padding: 7px 0 5px;
+	border-radius: 12px;
+	color: var(--tx3);
+	font-size: 10.5px;
+	text-decoration: none;
+}
+
+.p2-tab svg { width: 22px; height: 22px; }
+
+.p2-tab.is-on { color: var(--ac); }
+.p2-tab:active { background: rgba(255, 255, 255, .04); }
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+	.p2-tabs {
+		left: 0;
+		right: auto;
+		top: 0;
+		bottom: 0;
+		flex-direction: column;
+		justify-content: flex-start;
+		gap: 4px;
+		width: 84px;
+		padding: 74px 8px 12px;
+		border-top: 0;
+		border-right: 1px solid var(--line);
+	}
+	.p2-tab { flex: 0 0 auto; padding: 10px 0; }
+	.p2-main { margin-left: 84px; }
+	.p2-bar { padding-left: 96px; }
+}
+
+/* ---------------------------------------------------------------- 桌面（首页）
+   壁纸用一层 fixed 的 div 画，不用 background-attachment: fixed。
+   这么做滚动时不会重绘整页，安卓 WebView 上背景不会再丢。
+   ---------------------------------------------------------------- */
+/* 壁纸是 z-index:0 的定位元素，会盖住后面未定位的文字，所以内容层统一抬一层 */
+.p2-desk > :not(.p2-wall):not(.p2-desk-menu) { position: relative; z-index: 1; }
+
+.p2-wall {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	background-color: #0a0816;
+	background-image: url(wallpaper.jpg);
+	background-size: cover;
+	background-position: center top;
+	background-repeat: no-repeat;
+}
+
+/* 内页的壁纸层：上方留一点星空和山，往下渐深保证文字可读 */
+.p2-wall--page::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(180deg,
+		rgba(10, 8, 22, .60) 0%,
+		rgba(10, 8, 22, .78) 22%,
+		rgba(10, 8, 22, .89) 55%,
+		rgba(10, 8, 22, .95) 100%);
+}
+
+body.p2-desk-on { background: #0a0816; }
+body.p2-desk-on .p2-bar { display: none; }
+body.p2-desk-on .p2-main { max-width: none; margin: 0; padding: 0; }
+body.p2-desk-on .p2-tabs,
+body.p2-desk-on .p2-bar { display: none; }
+
+.p2-desk {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 100vh;
+	min-height: 100dvh;
+	padding: calc(env(safe-area-inset-top) + 70px) 24px calc(env(safe-area-inset-bottom) + 26px);
+}
+
+/* 时钟 + 天气同一行，整体靠左 */
+.p2-clock-row {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 14px;
+}
+
+.p2-weather {
+	display: flex;
+	align-items: baseline;
+	gap: 5px;
+	font-size: 17px;
+	color: rgba(255, 255, 255, .86);
+	text-shadow: 0 2px 14px rgba(0, 0, 0, .6);
+}
+
+.p2-weather[hidden] { display: none; }
+.p2-weather .w-ic { font-size: 19px; line-height: 1; }
+.p2-weather .w-t { font-weight: 500; font-variant-numeric: tabular-nums; }
+.p2-weather .w-d { font-size: 14px; color: rgba(255, 255, 255, .68); }
+
+.p2-clock {
+	font-size: 72px;
+	font-weight: 250;
+	line-height: 1;
+	letter-spacing: -3.4px;
+	font-variant-numeric: tabular-nums;
+	color: #fff;
+	text-shadow: 0 6px 30px rgba(0, 0, 0, .5);
+}
+
+.p2-date {
+	margin-top: 12px;
+	font-size: 14px;
+	letter-spacing: .04em;
+	color: rgba(255, 255, 255, .82);
+	text-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+}
+
+.p2-sub {
+	margin-top: 6px;
+	font-size: 12.5px;
+	color: rgba(255, 255, 255, .55);
+	text-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+}
+
+/* 底部四个快捷方式 */
+.p2-dock {
+	display: flex;
+	align-items: center;
+	margin-top: auto;
+	padding: 14px 4px;
+	border-radius: 26px;
+	border: 1px solid rgba(255, 255, 255, .1);
+	background: rgba(16, 12, 32, .58);
+	box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .9);
+}
+
+.p2-dock-item {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	color: #fff;
+	text-decoration: none;
+}
+
+.p2-dock-item .ic {
+	display: grid;
+	place-items: center;
+	width: 54px;
+	height: 54px;
+	border-radius: 17px;
+	background: linear-gradient(155deg, #8b6cff, #5b7bff);
+	box-shadow: 0 10px 22px -12px rgba(139, 108, 255, .8), inset 0 1px 0 rgba(255, 255, 255, .25);
+	transition: transform .14s var(--ease);
+}
+
+.p2-dock-item:nth-child(2) .ic { background: linear-gradient(155deg, #3ddc9a, #1fa97a); }
+.p2-dock-item:nth-child(3) .ic { background: linear-gradient(155deg, #ff6f9c, #ff4d6d); }
+.p2-dock-item:nth-child(4) .ic { background: linear-gradient(155deg, #4ea8ff, #2f6bff); }
+
+.p2-dock-item .nm {
+	max-width: 100%;
+	font-size: 11px;
+	color: rgba(255, 255, 255, .9);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.p2-dock-item:active .ic { transform: scale(.92); }
+
+.p2-desk-foot {
+	margin-top: 14px;
+	font-size: 10.5px;
+	text-align: center;
+	color: rgba(255, 255, 255, .38);
+	text-shadow: 0 1px 6px rgba(0, 0, 0, .6);
+}
+
+@media (min-width: 760px) {
+	.p2-desk { max-width: 540px; margin: 0 auto; padding-top: 88px; }
+	.p2-clock { font-size: 86px; }
+	.p2-weather { font-size: 20px; gap: 7px; }
+	.p2-weather .w-ic { font-size: 23px; }
+	.p2-weather .w-d { font-size: 16px; }
+	/* 必须给死宽度：flex 列里的子项一旦带上 auto margin 就不再 stretch，
+	   只写 max-width 会被收缩成内容宽，四个图标就挤成一团。 */
+	.p2-dock { width: 430px; max-width: 100%; margin-left: auto; margin-right: auto; }
+}
+
+/* ---------------------------------------------------------------- 全部功能面板
+   从右边缘滑出。纯色打底，不透明——真机上半透明会把底下的字透出来。
+   ---------------------------------------------------------------- */
+.p2-sheet {
+	position: fixed;
+	inset: 0;
+	z-index: 800;
+	display: flex;
+	flex-direction: column;
+	background-color: #0b0817;
+	background-image: radial-gradient(120% 50% at 100% 0%, rgba(139, 108, 255, .28), transparent 62%);
+	transform: translate3d(100%, 0, 0);
+	transition: transform .3s var(--ease);
+	overflow: hidden;
+}
+
+.p2-sheet[hidden] { display: none; }
+.p2-sheet.is-open { transform: none; }
+
+.p2-sheet-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: calc(env(safe-area-inset-top) + 14px) 14px 12px;
+}
+
+.p2-sheet-head h2 { flex: 1 1 auto; font-size: 20px; }
+
+.p2-search { padding: 0 14px 12px; }
+
+.p2-search input {
+	width: 100%;
+	padding: 11px 14px;
+	border-radius: 13px;
+	border: 1px solid var(--line2);
+	background: rgba(255, 255, 255, .05);
+	color: var(--tx);
+	font: inherit;
+	font-size: 14px;
+	outline: none;
+}
+
+.p2-search input::placeholder { color: var(--tx3); }
+.p2-search input:focus { border-color: var(--ac); }
+
+.p2-sheet-body {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	touch-action: pan-y;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
+	padding: 0 10px 44px;
+}
+
+.p2-group { margin-bottom: 18px; }
+
+.p2-group > h3 {
+	margin: 0 6px 10px;
+	font-size: 11.5px;
+	font-weight: 600;
+	letter-spacing: .08em;
+	color: var(--tx3);
+}
+
+.p2-grid { display: flex; flex-wrap: wrap; margin: 0 -3px; }
+
+.p2-cell {
+	display: flex;
+	touch-action: pan-y;
+	-webkit-user-drag: none;
+	-webkit-tap-highlight-color: transparent;
+	flex: 0 0 25%;
+	max-width: 25%;
+	box-sizing: border-box;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 3px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.p2-cell:active { opacity: .72; }
+
+.p2-cell .ic {
+	display: grid;
+	place-items: center;
+	width: 56px;
+	height: 56px;
+	border-radius: 17px;
+	color: #fff;
+	background: linear-gradient(155deg, var(--c1, #8b6cff), var(--c2, #5b7bff));
+	box-shadow: 0 8px 18px -10px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .22);
+	transition: transform .14s var(--ease);
+}
+
+.p2-cell .ic svg { width: 25px; height: 25px; }
+
+.p2-cell .nm {
+	max-width: 100%;
+	font-size: 11px;
+	text-align: center;
+	color: #cfc9e6;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.p2-cell:active .ic { transform: scale(.9); }
+
+.p2-sheet-foot {
+	flex: 0 0 auto;
+	padding: 12px 14px calc(env(safe-area-inset-bottom) + 14px);
+	border-top: 1px solid var(--line);
+	background: #0a0815;
+	text-align: center;
+	font-size: 13px;
+}
+
+.p2-sheet-foot a { color: var(--tx2); }
+
+/* 退出登录以前只是一行 13px 灰字，跟背景几乎糊在一起，等于没有。
+   做成一颗独立胶囊，红调但压得很低，深空底上刚好能看见。 */
+.p2-sheet-foot a.p2-logout {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 42px;
+	padding: 0 20px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 120, 132, .22);
+	background: rgba(255, 90, 105, .08);
+	color: #f0a3ad;
+	font-size: 14px;
+	letter-spacing: .2px;
+	text-decoration: none;
+}
+
+.p2-sheet-foot a.p2-logout:active { background: rgba(255, 90, 105, .17); }
+
+/* 宽屏收窄居中：不用 width+max-width+margin:auto（flex item 上部分 WebView
+   会按收缩宽度算，导致整块偏左、格子被挤扁），改用 padding 撑出两侧留白，
+   宽度天然就是 100%，一行 8 个按 12.5% 计算才准。 */
+@media (min-width: 700px) {
+	.p2-sheet-head,
+	.p2-search,
+	.p2-sheet-body {
+		box-sizing: border-box;
+		width: 100%;
+		max-width: none;
+		margin: 0;
+	}
+
+	.p2-sheet-head,
+	.p2-search {
+		padding-left: calc((100% - 680px) / 2 + 14px);
+		padding-right: calc((100% - 680px) / 2 + 14px);
+	}
+
+	.p2-sheet-body {
+		padding-left: calc((100% - 680px) / 2 + 10px);
+		padding-right: calc((100% - 680px) / 2 + 10px);
+	}
+
+	.p2-cell { flex: 0 0 12.5%; max-width: 12.5%; }
+}
+
+/* ---------------------------------------------------------------- 小面板
+   点宫格里的一项，从底部升起，直接改值。
+   ---------------------------------------------------------------- */
+.p2-pop { position: fixed; inset: 0; z-index: 850; display: flex; align-items: flex-end; }
+.p2-pop[hidden] { display: none; }
+
+.p2-pop-mask {
+	position: absolute;
+	inset: 0;
+	background: rgba(4, 3, 10, .55);
+}
+
+.p2-pop-card {
+	position: relative;
+	width: 100%;
+	max-height: 78vh;
+	max-height: 78dvh;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 6px 16px calc(env(safe-area-inset-bottom) + 16px);
+	border-radius: 24px 24px 0 0;
+	border-top: 1px solid rgba(255, 255, 255, .1);
+	background: #171327;
+	box-shadow: 0 -22px 54px -20px rgba(0, 0, 0, .9);
+	animation: p2-up .26s var(--ease) both;
+}
+
+@keyframes p2-up {
+	from { transform: translateY(100%); }
+	to { transform: none; }
+}
+
+.p2-grab {
+	width: 36px;
+	height: 4px;
+	margin: 6px auto 10px;
+	border-radius: 2px;
+	background: rgba(255, 255, 255, .18);
+}
+
+.p2-pop-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding-bottom: 6px;
+}
+
+.p2-pop-head .ic {
+	display: grid;
+	place-items: center;
+	width: 38px;
+	height: 38px;
+	border-radius: 12px;
+	color: #fff;
+	background: linear-gradient(155deg, var(--c1, #8b6cff), var(--c2, #5b7bff));
+}
+
+.p2-pop-head .ic svg { width: 19px; height: 19px; }
+.p2-pop-head strong { flex: 1 1 auto; font-size: 16px; }
+
+.p2-field {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	padding: 13px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.p2-field:last-child { border-bottom: 0; }
+.p2-field > span { flex: 0 0 auto; font-size: 13.5px; color: #cfc9e6; }
+.p2-field .ctl { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
+
+.p2-field input[type=text],
+.p2-field input[type=password],
+.p2-field select {
+	width: 168px;
+	max-width: 52vw;
+	padding: 9px 11px;
+	border-radius: 11px;
+	border: 1px solid rgba(255, 255, 255, .11);
+	background: rgba(255, 255, 255, .06);
+	color: var(--tx);
+	font: inherit;
+	font-size: 14px;
+	text-align: right;
+	outline: none;
+}
+
+.p2-field input:focus,
+.p2-field select:focus { border-color: var(--ac); }
+
+.p2-sw {
+	position: relative;
+	flex: 0 0 auto;
+	width: 46px;
+	height: 27px;
+	border-radius: 14px;
+	background: rgba(255, 255, 255, .13);
+	transition: background .18s;
+	cursor: pointer;
+}
+
+.p2-sw::after {
+	content: '';
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 21px;
+	height: 21px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+	transition: transform .18s var(--ease);
+}
+
+.p2-sw.on { background: var(--ac); }
+.p2-sw.on::after { transform: translateX(19px); }
+
+.p2-pop-foot { padding-top: 12px; }
+
+.p2-pop-foot button {
+	width: 100%;
+	padding: 13px;
+	border: 0;
+	border-radius: 14px;
+	background: linear-gradient(135deg, var(--ac), var(--ac2));
+	color: #fff;
+	font: inherit;
+	font-size: 15px;
+	font-weight: 620;
+	cursor: pointer;
+}
+
+.p2-pop-foot button:disabled { opacity: .55; }
+
+.p2-note {
+	margin: 9px 0 0;
+	min-height: 16px;
+	font-size: 12px;
+	text-align: center;
+	color: var(--tx3);
+}
+
+.p2-empty { padding: 36px 0 10px; text-align: center; font-size: 13px; color: var(--tx3); }
+
+.p2-retry {
+	display: block;
+	margin: 12px auto 0;
+	padding: 9px 22px;
+	border: 1px solid rgba(255, 255, 255, .14);
+	border-radius: 11px;
+	background: rgba(255, 255, 255, .05);
+	color: var(--tx2);
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.p2-retry:disabled { opacity: .6; }
+
+/* ---------------------------------------------------------------- 原生 LuCI 组件 */
+.table {
+	touch-action: auto;
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.table th {
+	padding: 6px 8px;
+	font-size: 11.5px;
+	font-weight: 600;
+	text-align: left;
+	color: var(--tx3);
+	white-space: nowrap;
+}
+
+.table td {
+	padding: 6px 8px;
+	border-top: 1px solid var(--line);
+	vertical-align: middle;
+}
+
+.table .tr:nth-child(even) td { background: rgba(255, 255, 255, .012); }
+.table .tr:hover td { background: rgba(255, 255, 255, .035); }
+.table .tr:first-child td { border-top: 0; }
+
+/* 内页骨架：LuCI 把每一块内容包在 .cbi-section 里。之前只给了外边距，
+   没有背景和边界，所以不管行距怎么收，整页看上去仍是通到底的一条长列表。 */
+.cbi-section {
+	margin-bottom: 12px;
+	padding: 0 14px 6px;
+	background: rgba(20, 17, 36, .6);
+	border: 1px solid rgba(255, 255, 255, .08);
+	border-radius: 18px;
+}
+
+.cbi-section-node {
+	margin: 0;
+	padding: 0;
+	background: none;
+	border: 0;
+	border-radius: 0;
+}
+
+.cbi-section > legend,
+.cbi-section > h3 {
+	margin: 0 0 2px;
+	padding: 11px 0 9px;
+	border-bottom: 1px solid rgba(255, 255, 255, .055);
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: .1em;
+	text-transform: uppercase;
+	color: var(--tx3);
+}
+
+/* 内页的裸列表（NTP 接口勾选这类）去掉项目符号 */
+.p2-main ul:not(.cbi-tabmenu),
+.p2-main ul:not(.cbi-tabmenu) > li {
+	margin: 0;
+	padding-left: 0;
+	list-style: none;
+}
+
+/* 接口页/设备页那种多列紧凑表 */
+table.cbi-section-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12.5px;
+	line-height: 1.5;
+}
+
+/* 行距给足，长内容允许断词。
+   以前是 4px 内边距 + 折行，一行里挤三四行文字，看着糊成一坨。 */
+table.cbi-section-table th {
+	padding: 8px 7px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.35;
+	text-align: left;
+	vertical-align: bottom;
+	color: var(--tx3);
+	white-space: nowrap;
+}
+
+table.cbi-section-table td {
+	padding: 8px 7px;
+	vertical-align: top;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+/* 行与行之间给条淡线，不然一块里几行字分不开 */
+table.cbi-section-table tr + tr > td,
+table.cbi-section-table tr + tr > th {
+	border-top: 1px solid rgba(255, 255, 255, .055);
+}
+
+table.cbi-section-table td.cbi-value-field { padding: 8px 7px; }
+table.cbi-section-table .cbi-button { min-width: 54px; padding: 5px 10px; }
+
+/* 表单里成排的小按钮，别把右侧挤到换行 */
+.cbi-value-field .cbi-button {
+	padding: 6px 10px;
+	font-size: 12.5px;
+}
+
+.p2-main > h2 {
+	margin: 2px 0 10px;
+	font-size: 15px;
+	font-weight: 660;
+	letter-spacing: -.1px;
+}
+
+.cbi-value {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 7px 0;
+	border-bottom: 1px solid rgba(255, 255, 255, .05);
+}
+
+.cbi-value:last-child { border-bottom: 0; }
+
+.cbi-value-title {
+	float: none;
+	flex: 0 0 32%;
+	width: 32%;
+	padding: 7px 0 0;
+	font-size: 12.5px;
+	line-height: 1.4;
+	color: var(--tx2);
+	word-break: break-word;
+}
+
+.cbi-value-field {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin-left: 0;
+}
+
+.cbi-value-description { margin: 2px 0 0; font-size: 11.5px; line-height: 1.35; color: var(--tx3); }
+
+/* 纵向堆叠的长内容（勾选组、多行说明）不跟着挤成两栏 */
+.cbi-value.p2-stack { display: block; }
+.cbi-value.p2-stack .cbi-value-title { width: auto; flex: none; margin-bottom: 4px; }
+
+.cbi-input-text,
+.cbi-input-password,
+.cbi-input-select,
+.cbi-input-textarea,
+input[type=text],
+input[type=password],
+input[type=number],
+select,
+textarea {
+	width: 100%;
+	padding: 6px 10px;
+	border-radius: 9px;
+	border: 1px solid var(--line2);
+	background: var(--s2);
+	color: var(--tx);
+	font: inherit;
+	font-size: 13.5px;
+	line-height: 1.4;
+	outline: none;
+}
+
+.cbi-input-text:focus,
+.cbi-input-password:focus,
+select:focus,
+textarea:focus { border-color: var(--ac); }
+
+.btn,
+.cbi-button,
+.cbi-button-save,
+.cbi-button-apply,
+.cbi-button-reset,
+.cbi-button-remove,
+.cbi-button-action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 7px 14px;
+	border: 1px solid var(--line2);
+	border-radius: 9px;
+	background: var(--s2);
+	color: var(--tx);
+	font: inherit;
+	font-size: 13.5px;
+	cursor: pointer;
+}
+
+.cbi-button-save,
+.cbi-button-apply,
+.cbi-button-positive {
+	border-color: transparent;
+	background: linear-gradient(135deg, var(--ac), var(--ac2));
+	color: #fff;
+}
+
+.cbi-button-remove,
+.cbi-button-negative { border-color: rgba(255, 93, 108, .4); color: var(--err); background: rgba(255, 93, 108, .1); }
+
+.cbi-button:hover { filter: brightness(1.12); }
+
+.cbi-page-actions {
+	position: static;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	justify-content: flex-end;
+	padding: 10px 0 2px;
+	background: transparent;
+	border-top: 1px solid var(--line);
+}
+
+/* 1.165 —— 「保存并应用」那个宽下拉会把旁边的保存/重置压成 27px，
+   字都竖起来了。按钮一律不参与压缩、不折行；下拉吃剩下的宽度。 */
+.cbi-page-actions > * { flex: 0 0 auto; }
+
+.cbi-page-actions .cbi-button,
+.cbi-page-actions button,
+.cbi-page-actions input[type=submit] {
+	flex: 0 0 auto;
+	white-space: nowrap;
+	min-width: 62px;
+	padding: 8px 14px;
+	text-align: center;
+}
+
+.cbi-page-actions .cbi-dropdown,
+.cbi-page-actions .cbi-dropdown-open,
+.cbi-page-actions .cbi-apply,
+.cbi-page-actions .p2-sel {
+	flex: 1 1 220px;
+	min-width: 0;
+	height: 36px;
+	display: flex;
+	align-items: center;
+	white-space: nowrap;
+}
+
+.cbi-page-actions .cbi-dropdown > ul > li {
+	white-space: nowrap;
+}
+
+/* 子页面锚点导航：原来是一串带蓝点的无序列表 */
+.cbi-tabmenu,
+ul.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 14px;
+	padding: 0;
+	list-style: none;
+}
+
+.cbi-tabmenu li,
+ul.tabs > li { margin: 0; list-style: none; }
+
+.cbi-tabmenu a,
+ul.tabs > li > a {
+	display: block;
+	padding: 5px 10px;
+	border-radius: 9px;
+	background: rgba(255, 255, 255, .055);
+	font-size: 12px;
+	line-height: 1.3;
+	color: var(--tx2);
+}
+
+.cbi-tabmenu .active > a,
+.cbi-tabmenu a.active,
+ul.tabs > li.active > a {
+	background: rgba(139, 108, 255, .24);
+	color: var(--tx);
+}
+
+/* 接口页那几张原生卡片：把饱和绿/红的标题条压回主题色 */
+.ifacebox,
+.ifacebox-body {
+	border-radius: 12px;
+	overflow: hidden;
+}
+
+.ifacebox-head,
+.ifacebox-head.active,
+.ifacebox-head.inactive {
+	padding: 6px 10px !important;
+	border: 0 !important;
+	background: rgba(255, 255, 255, .07) !important;
+	color: var(--tx) !important;
+	font-size: 13px !important;
+	line-height: 1.35 !important;
+}
+
+.ifacebox-body {
+	padding: 8px 10px !important;
+	font-size: 12.5px !important;
+	line-height: 1.55 !important;
+}
+
+.ifacebox-head.active { background: rgba(61, 220, 154, .16) !important; }
+.ifacebox-head.inactive { background: rgba(255, 255, 255, .05) !important; }
+
+.alert-message,
+.cbi-section-error {
+	padding: 12px 14px;
+	margin: 10px 0;
+	border-radius: 13px;
+	border: 1px solid rgba(255, 180, 77, .3);
+	background: rgba(255, 180, 77, .1);
+	font-size: 13px;
+	color: #ffd9a3;
+}
+
+.alert-message.error,
+.cbi-section-error { border-color: rgba(255, 93, 108, .35); background: rgba(255, 93, 108, .1); color: #ffb3ba; }
+.alert-message.success { border-color: rgba(61, 220, 154, .3); background: rgba(61, 220, 154, .1); color: #a8f2d0; }
+
+/* 顶栏下拉菜单（LuCI 自带） */
+#tabmenu,
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+
+#tabmenu li,
+.tabs > li {
+	list-style: none;
+	padding: 8px 14px;
+	border-radius: 11px;
+	background: var(--s2);
+	font-size: 13px;
+}
+
+#tabmenu li.cbi-tab,
+.tabs > li.active { background: rgba(139, 108, 255, .16); color: var(--ac); }
+
+/* 说明：这里刻意不写 #modal_overlay。
+   上一版给它加 position/inset，空容器就变成全屏遮罩，整页发虚还点不动。
+   让 LuCI 用它自带的样式，别碰。 */
+
+/* ---------------------------------------------------------------- 桌面右上角入口 */
+.p2-desk-menu {
+	position: absolute;
+	top: calc(env(safe-area-inset-top) + 14px);
+	right: 16px;
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid rgba(255, 255, 255, .14);
+	border-radius: 13px;
+	background: rgba(16, 12, 32, .5);
+	color: rgba(255, 255, 255, .88);
+	cursor: pointer;
+}
+
+.p2-desk-menu:active { transform: scale(.94); }
+
+/* 弹层打开时锁背景滚动 */
+html.p2-locked,
+html.p2-locked body { overflow: hidden; }
+
+/* ---------------------------------------------------------------- 登录页 */
+.p2-login {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 22px;
+	min-height: 100vh;
+	min-height: 100dvh;
+	padding: 32px 24px;
+	box-sizing: border-box;
+}
+
+.p2-login-brand {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: #fff;
+}
+
+.p2-login-brand strong { display: block; font-size: 17px; }
+.p2-login-brand span { font-size: 12.5px; color: rgba(255, 255, 255, .6); }
+
+.p2-login-card {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 22px 20px;
+	border-radius: 24px;
+	border: 1px solid rgba(255, 255, 255, .12);
+	background: rgba(14, 10, 28, .74);
+	box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .9);
+}
+
+.p2-login-field span {
+	display: block;
+	margin-bottom: 7px;
+	font-size: 12.5px;
+	color: rgba(255, 255, 255, .68);
+}
+
+.p2-login-field input {
+	width: 100%;
+	padding: 13px 14px;
+	border-radius: 13px;
+	border: 1px solid rgba(255, 255, 255, .14);
+	background: rgba(255, 255, 255, .06);
+	color: #fff;
+	font: inherit;
+	font-size: 15px;
+	outline: none;
+}
+
+.p2-login-field input:focus { border-color: var(--ac); }
+
+.p2-login-btn {
+	padding: 14px;
+	border: 0;
+	border-radius: 14px;
+	background: linear-gradient(135deg, var(--ac), var(--ac2));
+	color: #fff;
+	font: inherit;
+	font-size: 15px;
+	font-weight: 620;
+	cursor: pointer;
+}
+
+.p2-login-err { margin: 0; font-size: 13px; color: #ff9aa4; }
+
+@media (min-width: 760px) {
+	.p2-login { max-width: 400px; margin: 0 auto; }
+}
+
+/* 含勾选组/多行说明的表单项：整行展开，别挤在 32% 的右栏里 */
+@supports selector(:has(*)) {
+	.cbi-value:has(.cbi-value-field > ul) {
+		display: block;
+		padding: 9px 0;
+	}
+
+	.cbi-value:has(.cbi-value-field > ul) > .cbi-value-title {
+		width: auto;
+		flex: none;
+		margin-bottom: 6px;
+		padding-top: 0;
+	}
+}
+
+/* ---------------------------------------------------------------- 内页折叠 */
+.cbi-value.p2-row-off { display: none !important; }
+
+.p2-more {
+	display: block;
+	width: 100%;
+	margin: 6px 0 4px;
+	padding: 9px;
+	border: 0;
+	border-radius: 11px;
+	background: rgba(139, 108, 255, .1);
+	color: var(--tx2);
+	font: inherit;
+	font-size: 12.5px;
+	letter-spacing: .02em;
+	cursor: pointer;
+}
+
+.p2-more:active { background: rgba(139, 108, 255, .2); }
+
+.cbi-section.is-foldable > h3,
+.cbi-section.is-foldable > legend {
+	position: relative;
+	padding-right: 26px;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.cbi-section.is-foldable > h3::after,
+.cbi-section.is-foldable > legend::after {
+	content: '';
+	position: absolute;
+	right: 5px;
+	top: 50%;
+	width: 7px;
+	height: 7px;
+	margin-top: -5px;
+	border-right: 1.6px solid var(--tx3);
+	border-bottom: 1.6px solid var(--tx3);
+	transform: rotate(45deg);
+	transition: transform .22s var(--ease);
+}
+
+.cbi-section.is-collapsed > h3::after,
+.cbi-section.is-collapsed > legend::after {
+	transform: rotate(-45deg);
+	margin-top: -3px;
+}
+
+.cbi-section.is-collapsed > *:not(h3):not(legend) { display: none !important; }
+
+/* ---------------------------------------------------------------- 宫格编辑 */
+.p2-tools {
+	display: flex;
+	gap: 8px;
+	padding: 2px 2px 10px;
+}
+
+.p2-tool {
+	flex: 0 0 auto;
+	padding: 7px 13px;
+	border: 1px solid var(--line2);
+	border-radius: 11px;
+	background: rgba(255, 255, 255, .05);
+	color: var(--tx2);
+	font: inherit;
+	font-size: 12.5px;
+	cursor: pointer;
+}
+
+.p2-tool.is-on {
+	border-color: transparent;
+	background: linear-gradient(135deg, var(--ac), var(--ac2));
+	color: #fff;
+}
+
+.p2-cell.is-edit { position: relative; }
+.p2-cell.is-edit .ic { opacity: .9; }
+
+.p2-x {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	width: 19px;
+	height: 19px;
+	border-radius: 50%;
+	background: rgba(255, 93, 108, .92);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
+}
+
+/* 叉号用两条斜线画，省得引字体 */
+.p2-x::before,
+.p2-x::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 9px;
+	height: 1.6px;
+	margin: -0.8px 0 0 -4.5px;
+	background: #fff;
+	border-radius: 1px;
+}
+
+.p2-x::before { transform: rotate(45deg); }
+.p2-x::after { transform: rotate(-45deg); }
+
+/* 编辑浮层 */
+.p2-ov {
+	position: fixed;
+	inset: 0;
+	z-index: 900;
+	display: flex;
+	align-items: flex-end;
+	background: rgba(4, 3, 10, 0);
+	transition: background .22s var(--ease);
+}
+
+.p2-ov.is-open { background: rgba(4, 3, 10, .66); }
+
+.p2-ov-card {
+	width: 100%;
+	max-height: 82vh;
+	display: flex;
+	flex-direction: column;
+	padding: 0 0 calc(10px + env(safe-area-inset-bottom));
+	border-radius: 22px 22px 0 0;
+	background: #17132a;
+	border-top: 1px solid rgba(255, 255, 255, .09);
+	transform: translateY(18px);
+	opacity: 0;
+	transition: transform .24s var(--ease), opacity .2s var(--ease);
+}
+
+.p2-ov.is-open .p2-ov-card { transform: none; opacity: 1; }
+
+.p2-ov-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 16px 16px 10px;
+}
+
+.p2-ov-t { font-size: 15px; font-weight: 660; }
+
+.p2-ov-x {
+	padding: 6px 12px;
+	border: 0;
+	border-radius: 9px;
+	background: rgba(255, 255, 255, .07);
+	color: var(--tx2);
+	font: inherit;
+	font-size: 12.5px;
+	cursor: pointer;
+}
+
+.p2-ov-body {
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 0 16px 6px;
+}
+
+.p2-ov-note {
+	margin: 8px 0 4px;
+	font-size: 11.5px;
+	line-height: 1.5;
+	color: var(--tx3);
+}
+
+/* 图标选择 */
+.p2-icons {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+	gap: 8px;
+	padding: 4px 0 8px;
+}
+
+.p2-icb {
+	display: grid;
+	place-items: center;
+	aspect-ratio: 1;
+	border: 1px solid var(--line);
+	border-radius: 13px;
+	background: rgba(255, 255, 255, .04);
+	color: var(--tx2);
+	cursor: pointer;
+}
+
+.p2-icb.is-on {
+	border-color: transparent;
+	background: rgba(139, 108, 255, .26);
+	color: #fff;
+}
+
+/* 添加页面的列表 */
+.p2-add { display: flex; flex-direction: column; gap: 2px; padding-bottom: 6px; }
+
+.p2-addb {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 11px 10px;
+	border: 0;
+	border-radius: 12px;
+	background: none;
+	color: var(--tx);
+	font: inherit;
+	font-size: 13.5px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.p2-addb:active { background: rgba(255, 255, 255, .06); }
+.p2-addb svg { color: var(--tx3); flex: 0 0 auto; }
+
+/* 壁纸 */
+.p2-walls {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+	padding: 4px 0 6px;
+}
+
+.p2-wallb {
+	position: relative;
+	aspect-ratio: 9 / 14;
+	border: 2px solid transparent;
+	border-radius: 11px;
+	background-color: #0d0a1a;
+	background-size: cover;
+	background-position: center;
+	overflow: hidden;
+	cursor: pointer;
+}
+
+.p2-wallb.is-on { border-color: var(--ac); }
+
+.p2-wallb-n {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 12px 5px 4px;
+	background: linear-gradient(transparent, rgba(6, 4, 14, .88));
+	color: #fff;
+	font-size: 10px;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.p2-ov-g {
+	margin: 14px 0 6px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: .12em;
+	color: var(--tx3);
+}
+
+.p2-ov-g:first-child { margin-top: 4px; }
+
+/* 自定义图标（用户上传的图） */
+.p2-uic {
+	object-fit: contain;
+	border-radius: 6px;
+	display: block;
+}
+
+.p2-icb.is-up { border-style: dashed; color: var(--ac); }
+
+.p2-wallb.is-up {
+	display: grid;
+	place-items: center;
+	background-image: none;
+	background: rgba(255, 255, 255, .04);
+	border: 1px dashed rgba(139, 108, 255, .55);
+	color: #c9b8ff;
+	font-size: 12.5px;
+}
+
+.p2-wallb.is-up .p2-wallb-n {
+	position: static;
+	padding: 0;
+	background: none;
+	color: inherit;
+	text-align: center;
+}
+
+.p2-ov-warn {
+	margin: 8px 0 2px;
+	padding: 9px 11px;
+	border-radius: 11px;
+	background: rgba(255, 93, 108, .13);
+	color: #ffb3bb;
+	font-size: 11.5px;
+	line-height: 1.5;
+	word-break: break-all;
+}
+
+.p2-diag {
+	margin: 10px 0;
+	padding: 11px;
+	border-radius: 12px;
+	background: rgba(0, 0, 0, .38);
+	color: #cfc7ee;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 11px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+
+.p2-diag-b {
+	display: block;
+	width: 100%;
+	margin: 10px 0 4px;
+	padding: 9px;
+	border: 0;
+	border-radius: 11px;
+	background: rgba(255, 255, 255, .05);
+	color: var(--tx3);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+/* 写操作失败的轻提示 */
+.p2-toast {
+	position: fixed;
+	left: 50%;
+	bottom: 96px;
+	transform: translate(-50%, 12px);
+	z-index: 1200;
+	max-width: 82vw;
+	padding: 10px 16px;
+	border-radius: 12px;
+	background: rgba(30, 24, 48, .96);
+	border: 1px solid rgba(255, 120, 132, .30);
+	color: #f0a3ad;
+	font-size: 13px;
+	line-height: 1.5;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity .18s ease, transform .18s ease;
+}
+
+.p2-toast.is-on {
+	opacity: 1;
+	transform: translate(-50%, 0);
+}
+
+/* 桌面抽屉：从底部上滑拉起来的一屏控制中心 */
+.p2-dr {
+	position: fixed;
+	inset: 0;
+	z-index: 1500;
+	background: rgba(4, 3, 9, .68);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity .26s ease;
+}
+.p2-dr.is-on { opacity: 1; pointer-events: auto; }
+
+.p2-dr-card {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	max-height: 88vh;
+	display: flex;
+	flex-direction: column;
+	border-radius: 26px 26px 0 0;
+	background: linear-gradient(180deg, rgba(38, 30, 60, .985), rgba(15, 11, 25, .995));
+	border-top: 1px solid rgba(255, 255, 255, .1);
+	box-shadow: 0 -20px 60px rgba(0, 0, 0, .6);
+	transform: translateY(100%);
+	transition: transform .34s cubic-bezier(.22, .9, .28, 1);
+	overflow: hidden;
+}
+
+.p2-dr-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 0 16px calc(22px + env(safe-area-inset-bottom));
+}
+.p2-dr.is-on .p2-dr-card { transform: translateY(0); }
+
+.p2-dr-grip {
+	flex: none;
+	min-height: 46px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	touch-action: none;
+}
+.p2-dr-grip span {
+	width: 40px;
+	height: 4px;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, .26);
+}
+
+.p2-dr-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.p2-dr-st {
+	padding: 18px 4px;
+	border-radius: 14px;
+	background: rgba(255, 255, 255, .055);
+	text-align: center;
+}
+.p2-dr-st b {
+	display: block;
+	font-size: 19px;
+	font-weight: 600;
+	color: #f2eefb;
+	line-height: 1.2;
+}
+.p2-dr-st i {
+	display: block;
+	margin-top: 3px;
+	font-size: 11px;
+	font-style: normal;
+	color: rgba(232, 226, 245, .5);
+}
+
+.p2-dr-sp { margin-top: 16px; display: grid; gap: 11px; }
+.p2-dr-spr { display: flex; align-items: center; gap: 10px; }
+.p2-dr-spl {
+	width: 32px;
+	flex: none;
+	font-size: 12px;
+	color: rgba(232, 226, 245, .55);
+}
+.p2-dr-spt {
+	flex: 1;
+	height: 5px;
+	border-radius: 5px;
+	background: rgba(255, 255, 255, .09);
+	overflow: hidden;
+}
+.p2-dr-spf {
+	display: block;
+	height: 100%;
+	width: 0;
+	border-radius: 5px;
+	background: linear-gradient(90deg, #7b5cff, #b58cff);
+	transition: width .4s ease;
+}
+.p2-dr-spv {
+	width: 62px;
+	flex: none;
+	text-align: right;
+	font-size: 12px;
+	color: rgba(232, 226, 245, .72);
+	font-variant-numeric: tabular-nums;
+}
+
+.p2-dr-acts {
+	margin-top: 18px;
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 12px;
+}
+.p2-dr-a {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 7px;
+	padding: 20px 4px 17px;
+	border: 0;
+	border-radius: 16px;
+	background: rgba(255, 255, 255, .055);
+	color: #ece6fa;
+	font-size: 12px;
+	line-height: 1;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.p2-dr-a:active { background: rgba(255, 255, 255, .11); }
+.p2-dr-a svg { opacity: .92; }
+.p2-dr-a.is-danger { color: #ff9d9d; }
+
+/* 抽屉高度由 .p2-dr-card 的 88vh 定死，内容在 .p2-dr-body 里滚 */
+
+.p2-dr-qa {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid rgba(255, 255, 255, .07);
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 8px;
+}
+.p2-dr-q {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 36px;
+	border-radius: 11px;
+	background: rgba(255, 255, 255, .04);
+	color: rgba(232, 226, 245, .72);
+	font-size: 12px;
+	text-decoration: none;
+}
+.p2-dr-q:active { background: rgba(255, 255, 255, .09); }
+
+.p2-dr-chart {
+	flex: none;
+	margin-top: 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 9px;
+}
+.p2-dr-ci {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	padding: 12px 12px 8px;
+	border-radius: 13px;
+	background: rgba(255, 255, 255, .045);
+}
+.p2-dr-ch {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	font-size: 11px;
+	color: rgba(232, 226, 245, .45);
+}
+.p2-dr-ch b { font-size: 12px; font-weight: 600; color: #d8cff4; }
+.p2-dr-spk { flex: none; display: block; width: 100%; height: 46px; margin-top: 4px; }
+.p2-dr-spk polyline {
+	fill: none;
+	stroke: #9b7bff;
+	stroke-width: 1.4;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+	vector-effect: non-scaling-stroke;
+}
+
+.p2-dr-info { margin-top: 16px; display: grid; gap: 10px; padding: 0 4px; }
+.p2-dr-ir { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.p2-dr-ir i {
+	width: 30px;
+	flex: none;
+	font-style: normal;
+	color: rgba(232, 226, 245, .42);
+}
+.p2-dr-ir span {
+	color: rgba(232, 226, 245, .82);
+	font-variant-numeric: tabular-nums;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.p2-dr-spk polygon { fill: rgba(155, 123, 255, .16); stroke: none; }
+
+/* ==========================================================================
+   1.82 —— 交互修复
+   1. 壁纸层是 fixed + inset:0，正常情况下在内容下面，但在部分 WebView 上
+      会抢走点击（尤其是滚动之后）。壁纸本来就不该接手势，直接放空。
+   2. 子页面那排 tab 只有 25px 高，手指点不准，撑到 40px。
+   3. 按钮/开关统一放开 pointer-events，避免父级的 none 被继承。
+   ========================================================================== */
+
+.p2-wall,
+.p2-wall::after,
+.p2-wall--page,
+.p2-wall--page::after {
+	pointer-events: none !important;
+}
+
+.p2-bar,
+body .p2-main,
+body .p2-main .cbi-section,
+body .p2-main .cbi-section-node {
+	pointer-events: auto;
+}
+
+body .p2-main button,
+body .p2-main input,
+body .p2-main select,
+body .p2-main textarea,
+body .p2-main a,
+body .p2-main .cbi-button,
+body .p2-main .btn {
+	pointer-events: auto !important;
+}
+
+/* 子页面 tab / 锚点导航：整块撑到 40px，行高跟着走 */
+body .cbi-tabmenu,
+body ul.tabs {
+	gap: 8px;
+}
+
+body .cbi-tabmenu > li,
+body ul.tabs > li {
+	height: auto;
+	min-height: 40px;
+	margin: 0;
+	align-items: stretch;
+	max-width: none;
+	border: 0;
+	background: none;
+}
+
+body .cbi-tabmenu > li > a,
+body ul.tabs > li > a {
+	display: flex;
+	align-items: center;
+	min-height: 40px;
+	padding: 0 14px;
+	line-height: 1.25;
+	font-size: 13px;
+	border-radius: 11px;
+	background: rgba(255, 255, 255, .055);
+	color: var(--tx2);
+	touch-action: manipulation;
+}
+
+body .cbi-tabmenu > li.active,
+body .cbi-tabmenu > li.cbi-tab,
+body ul.tabs > li.active {
+	background: none;
+}
+
+body .cbi-tabmenu > li.active > a,
+body .cbi-tabmenu > li.cbi-tab > a,
+body ul.tabs > li.active > a {
+	background: rgba(139, 108, 255, .26);
+	color: #f2f0ff;
+}
+
+body .cbi-tabmenu > li > a:active,
+body ul.tabs > li > a:active {
+	background: rgba(255, 255, 255, .12);
+}
+
+/* 桌面去掉底部那排之后，底部不用再留一大块空白 */
+body.p2-desk-on .p2-desk { padding-bottom: calc(env(safe-area-inset-bottom) + 26px); }
+
+/* ==========================================================================
+   1.83 —— 子页面 tab 切换的真正原因
+   LuCI 切 tab 时并不改 display，它只做两件事：
+     1) 给 <li> 换 cbi-tab / cbi-tab-disabled 类（所以高亮会变）
+     2) 给面板写 data-tab-active="true" / "false"
+   面板的显示隐藏完全由样式表按 data-tab-active 决定，这条规则原本写在
+   原生 cascade.css 里。Pocket2 没加载 cascade.css，于是：高亮变了、
+   内容不动 —— 看起来就是“点不动”。
+   这里把原生那两条补回来。
+   ========================================================================== */
+
+body [data-tab-title] {
+	height: 0;
+	opacity: 0;
+	overflow: hidden;
+}
+
+body [data-tab-title]:not([data-tab-active="true"]) {
+	padding-top: 0 !important;
+	padding-bottom: 0 !important;
+	margin-top: 0 !important;
+	margin-bottom: 0 !important;
+	border-top-width: 0 !important;
+	border-bottom-width: 0 !important;
+}
+
+body [data-tab-title][data-tab-active="true"] {
+	height: auto;
+	opacity: 1;
+	overflow: visible;
+	transition: opacity .2s ease-in;
+}
+
+/* ==========================================================================
+   1.84 —— 把原生提示条放出来
+   LuCI 的保存失败、权限不足、上传出错这类提示都塞在 #indicators 里，
+   而它被摆在顶栏内部，宽度被压成 0，出错时一个字也看不见 ——
+   表现就是“按钮点了一点反应都没有”。这里让它独立浮在顶栏下面。
+   ========================================================================== */
+
+body #indicators {
+	position: fixed;
+	left: 10px;
+	right: 10px;
+	top: calc(env(safe-area-inset-top) + 58px);
+	z-index: 90;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: auto;
+	pointer-events: none;
+}
+
+body #indicators > * {
+	pointer-events: auto;
+	padding: 9px 13px;
+	border: 1px solid rgba(255, 255, 255, .14);
+	border-radius: 13px;
+	background: rgba(26, 20, 42, .97);
+	box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--tx);
+}
+
+body #indicators .alert-message,
+body #indicators .error {
+	color: var(--err);
+}
+
+/* ==========================================================================
+   1.85 —— 弹窗
+   原生 #modal_overlay 靠 cascade.css 里的两条规则决定显不显示、怎么浮起来，
+   主题没加载那个文件，它就是个躺在页面最底部的普通块 ——
+   所以点“执行重置”“刷写固件”“上传备份”全都像没反应。
+   ========================================================================== */
+
+body #modal_overlay {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 200;
+	display: none;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 0 0 env(safe-area-inset-bottom);
+	background: rgba(6, 4, 14, .78);
+	outline: none;
+}
+
+body.modal-overlay-active #modal_overlay {
+	display: block;
+}
+
+body.modal-overlay-active {
+	overflow: hidden;
+}
+
+body #modal_overlay > .modal {
+	position: relative;
+	width: auto;
+	max-width: 440px;
+	margin: 11vh 16px 28px;
+	padding: 20px 18px 16px;
+	border: 1px solid rgba(255, 255, 255, .14);
+	border-radius: 22px;
+	background: #16111f;
+	color: var(--tx);
+	box-shadow: 0 26px 64px rgba(0, 0, 0, .62);
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+body #modal_overlay > .modal > h4 {
+	margin: 0 0 14px;
+	padding: 0 0 12px;
+	border-bottom: 1px solid rgba(255, 255, 255, .08);
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: .01em;
+	color: var(--tx);
+}
+
+body #modal_overlay > .modal p {
+	margin: 0 0 10px;
+	color: var(--tx2);
+}
+
+body #modal_overlay > .modal hr {
+	margin: 12px 0;
+	border: 0;
+	border-top: 1px solid rgba(255, 255, 255, .08);
+}
+
+body #modal_overlay > .modal pre,
+body #modal_overlay > .modal code {
+	display: block;
+	margin: 0 0 10px;
+	padding: 10px 12px;
+	max-height: 46vh;
+	overflow: auto;
+	border-radius: 12px;
+	background: rgba(0, 0, 0, .45);
+	font: 11px/1.5 monospace;
+	color: #cfc8ee;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+body #modal_overlay > .modal .right,
+body #modal_overlay > .modal .button-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-end;
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid rgba(255, 255, 255, .07);
+}
+
+body #modal_overlay > .modal button,
+body #modal_overlay > .modal .btn,
+body #modal_overlay > .modal .cbi-button {
+	min-height: 40px;
+	padding: 0 16px;
+	border: 1px solid rgba(255, 255, 255, .14);
+	border-radius: 12px;
+	background: rgba(255, 255, 255, .07);
+	font-size: 13px;
+	color: var(--tx);
+	touch-action: manipulation;
+}
+
+body #modal_overlay > .modal button:active,
+body #modal_overlay > .modal .btn:active {
+	background: rgba(255, 255, 255, .14);
+}
+
+body #modal_overlay > .modal .cbi-button-action,
+body #modal_overlay > .modal .cbi-button-apply,
+body #modal_overlay > .modal .cbi-button-save {
+	border-color: transparent;
+	background: rgba(139, 108, 255, .82);
+	color: #fff;
+}
+
+body #modal_overlay > .modal .cbi-button-negative,
+body #modal_overlay > .modal .cbi-button-remove {
+	border-color: rgba(255, 93, 108, .45);
+	background: rgba(255, 93, 108, .16);
+	color: #ff8d97;
+}
+
+/* 弹窗里的表单控件（上传、密码、选择） */
+body #modal_overlay > .modal input,
+body #modal_overlay > .modal select {
+	min-height: 40px;
+	width: 100%;
+	padding: 0 12px;
+	border: 1px solid rgba(255, 255, 255, .14);
+	border-radius: 12px;
+	background: rgba(255, 255, 255, .05);
+	color: var(--tx);
+	font-size: 13px;
+}
+
+body #modal_overlay > .modal .cbi-value-title {
+	display: block;
+	margin: 8px 0 6px;
+	font-size: 12px;
+	color: var(--tx3);
+}
+
+/* 进度条（刷固件、上传备份会用到） */
+body #modal_overlay > .modal .cbi-progressbar,
+body #modal_overlay > .modal .progressbar {
+	height: 8px;
+	margin: 10px 0;
+	border-radius: 99px;
+	background: rgba(255, 255, 255, .1);
+	overflow: hidden;
+}
+
+body #modal_overlay > .modal .cbi-progressbar > div,
+body #modal_overlay > .modal .progressbar > div {
+	height: 100%;
+	border-radius: 99px;
+	background: linear-gradient(90deg, #8b6cff, #4ea8ff);
+}
+
+/* ==========================================================================
+   1.86
+   1. 桌面去掉那排图标后，把内容撑到底部的 auto 外边距跟着没了，
+      版本号就挤到时间下面。还给页脚。
+   2. 弹窗居中，宽度撑满可用区域，内容多时自己在卡片里滚。
+   3. 内页一张卡里的字段行：标签列统一宽度，控件从同一条竖线开始，
+      三张卡看起来才是一套。
+   ========================================================================== */
+
+body.p2-desk-on .p2-desk-foot {
+	margin-top: auto;
+	padding-top: 18px;
+}
+
+body #modal_overlay {
+	padding: 16px;
+}
+
+body.modal-overlay-active #modal_overlay {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+body #modal_overlay > .modal {
+	width: 100%;
+	max-width: 420px;
+	max-height: calc(100dvh - 32px);
+	margin: 0;
+	overflow-y: auto;
+	box-sizing: border-box;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) {
+	display: grid;
+	grid-template-columns: 90px minmax(0, 1fr);
+	column-gap: 12px;
+	align-items: start;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-title {
+	width: auto;
+	flex: none;
+	padding: 9px 0 0;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-field {
+	width: auto;
+	min-width: 0;
+	padding-top: 2px;
+}
+
+body .p2-main .cbi-value-field > .cbi-button,
+body .p2-main .cbi-value-field > button {
+	margin-top: 0;
+}
+
+/* 1.86 补充：字段行里可能还有说明文字这种第三个子元素，
+   它要落在控件那一列，不能掉到标签列去 */
+body.p2-desk-on .p2-desk-foot {
+	width: 100%;
+	text-align: center;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-title {
+	grid-column: 1;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-field,
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-description,
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-help {
+	grid-column: 2;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-description {
+	margin: 6px 0 0;
+}
+
+/* ==========================================================================
+   1.87 —— 回退 1.86 那套 grid
+   grid 版本在真机上把控件列压成几十像素，字全竖着排。
+   恢复成 flex，只把标签列钉成固定宽度，其余跟 1.85 一致。
+   父级 .cbi-section-node 一个字都不动。
+   ========================================================================== */
+
+body .p2-main .cbi-value:not(.p2-stack) {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-title {
+	flex: 0 0 92px;
+	width: 92px;
+	padding: 9px 0 0;
+}
+
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-field {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding-top: 2px;
+}
+
+body .p2-main .cbi-value-field > .cbi-value-description {
+	display: block;
+	margin: 6px 0 0;
+}
+
+/* ==========================================================================
+   1.88 —— 弹窗宽度与内部表单
+   1.85/1.86 的宽度用 auto/100%，在真机上被收缩成内容宽（只有屏宽三分之一），
+   这里直接用 100vw 减掉两侧留白，不看父容器怎么算。
+   弹窗里的表单改成上下堆叠：标签一行、控件一行，比两列宽松得多。
+   ========================================================================== */
+
+body.modal-overlay-active #modal_overlay {
+	display: block;
+	padding: 0 16px;
+	overflow-y: auto;
+}
+
+body #modal_overlay > .modal {
+	width: calc(100vw - 32px) !important;
+	max-width: 460px;
+	margin: 7vh auto 26px;
+	padding: 18px 16px 14px;
+	box-sizing: border-box;
+	max-height: none;
+	overflow: visible;
+}
+
+/* checkbox / radio 不能被上面那条 input 规则拉成大方块 */
+body #modal_overlay > .modal input:not([type="checkbox"]):not([type="radio"]),
+body #modal_overlay > .modal select {
+	width: 100%;
+	min-height: 40px;
+}
+
+body #modal_overlay > .modal input[type="checkbox"],
+body #modal_overlay > .modal input[type="radio"] {
+	width: 18px;
+	height: 18px;
+	min-height: 0;
+	margin: 2px 8px 0 0;
+	padding: 0;
+	accent-color: #8b6cff;
+	flex: 0 0 auto;
+}
+
+/* 弹窗里的表单：标签一行，控件一行 */
+body #modal_overlay > .modal .cbi-value {
+	display: block;
+	padding: 10px 0;
+}
+
+body #modal_overlay > .modal .cbi-value > .cbi-value-title {
+	display: block;
+	width: auto;
+	flex: none;
+	padding: 0 0 5px;
+	font-size: 12px;
+	color: var(--tx3);
+}
+
+body #modal_overlay > .modal .cbi-value > .cbi-value-field {
+	display: block;
+	width: 100%;
+	padding-top: 0;
+}
+
+body #modal_overlay > .modal .cbi-value-description {
+	margin: 5px 0 0;
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--tx3);
+}
+
+/* 勾选列表（网络、速率这类）每个选项占一行 */
+body #modal_overlay > .modal .cbi-value-field > ul,
+body #modal_overlay > .modal .cbi-value-field > div > ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+body #modal_overlay > .modal .cbi-value-field li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 0;
+	font-size: 12.5px;
+	color: var(--tx2);
+}
+
+/* 弹窗顶部的子 tab */
+body #modal_overlay > .modal .cbi-tabmenu {
+	margin: 0 0 10px;
+}
+
+body #modal_overlay > .modal .cbi-tabmenu > li > a {
+	min-height: 34px;
+	padding: 0 12px;
+	font-size: 12.5px;
+}
+
+/* 弹窗标题区 */
+body #modal_overlay > .modal > h4 {
+	margin: 0 0 10px;
+	padding: 0 0 10px;
+	font-size: 13.5px;
+	line-height: 1.4;
+}
+
+/* ==========================================================================
+   1.89 —— 弹窗宽度改用百分比
+   1.88 用 100vw 在真机上只拿到半屏（这类 WebView 的 vw 与会话视口不一致）。
+   改成父级 100%，父级是 fixed + left/right:0，宽度就是窗口宽。
+   ========================================================================== */
+
+body #modal_overlay {
+	width: 100%;
+	max-width: none;
+	box-sizing: border-box;
+}
+
+body #modal_overlay > .modal {
+	display: block;
+	width: 100% !important;
+	max-width: 460px;
+	margin: 7vh auto 26px;
+	box-sizing: border-box;
+}
+
+/* ==========================================================================
+   1.92 —— 桌面版网站模式
+   诊断发现窗口宽是 980px（浏览器开了“桌面版网站”），整页按桌面宽度排版后
+   再缩小到手机屏。弹窗上限 460 在这种布局里只占一半，放宽到 900。
+   正常手机模式（窗口 ~390）不受影响，仍然是 92% 左右。
+   ========================================================================== */
+
+body #modal_overlay {
+	padding: 0 4vw;
+	box-sizing: border-box;
+}
+
+body #modal_overlay > .modal {
+	max-width: 900px !important;
+}
+
+/* ==========================================================================
+   1.93 —— 改成真正的自适应
+   之前按窗口宽写死 460 / 900，等于每换一块屏加一个补丁。
+   这里全部换成“相对父级 + 上限”的写法：
+     · 百分比决定它占多宽，clamp() 决定最窄多窄、最宽多宽
+     · 720px 只是舒适上限，不是布局依据
+   手机 390、平板 800、桌面 1400、浏览器桌面模式 980，都走同一套。
+   ========================================================================== */
+
+body #modal_overlay {
+	display: none;
+	width: 100%;
+	padding: 0 clamp(12px, 4%, 28px);
+	box-sizing: border-box;
+}
+
+body.modal-overlay-active #modal_overlay {
+	display: block;
+	overflow-y: auto;
+}
+
+body #modal_overlay > .modal {
+	display: block;
+	width: 100% !important;
+	max-width: min(100%, 720px) !important;
+	margin: clamp(24px, 6vh, 64px) auto 24px;
+	padding: clamp(14px, 3.4%, 24px);
+	box-sizing: border-box;
+}
+
+/* 表单标签列：窄屏占小一点，宽屏封顶，不会把控件挤没 */
+body .p2-main .cbi-value:not(.p2-stack) > .cbi-value-title {
+	flex: 0 0 clamp(72px, 24%, 132px);
+	width: auto;
+}
+
+/* 弹窗里的字段行同样按比例 */
+body #modal_overlay > .modal .cbi-value {
+	display: block;
+}
+
+body #modal_overlay > .modal .cbi-value > .cbi-value-title {
+	width: auto;
+	flex: none;
+}
+
+/* 输入框、下拉统一撑满可用宽度，不写固定像素 */
+body #modal_overlay > .modal input[type="text"],
+body #modal_overlay > .modal input[type="password"],
+body #modal_overlay > .modal input:not([type]),
+body #modal_overlay > .modal select,
+body .p2-main .cbi-input-text,
+body .p2-main .cbi-input-password,
+body .p2-main .cbi-input-select {
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+/* 宽屏时给内容一点呼吸，但不改变结构 */
+@media (min-width: 760px) {
+	body .p2-main { padding-left: clamp(16px, 3vw, 32px); padding-right: clamp(16px, 3vw, 32px); }
+}
+
+/* ==========================================================================
+   1.95 —— 防溢出
+   任何模式下，主内容、卡片、表格都不允许超出视口宽度。
+   宽度写死过的老规则（540/430 那几条）在窄屏上会让内容顶出去。
+   ========================================================================== */
+
+html,
+body {
+	max-width: 100%;
+	overflow-x: hidden;
+}
+
+body .p2-main,
+body .p2-main .cbi-section,
+body .p2-main .cbi-section-node,
+body .p2-main .cbi-value,
+body .p2-main .cbi-map,
+body .p2-main table.cbi-section-table {
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+body .p2-main img,
+body .p2-main pre,
+body .p2-main table {
+	max-width: 100%;
+}
+
+body #modal_overlay > .modal {
+	max-width: min(100%, 720px) !important;
+}
+
+/* 桌面分支里那几个写死的宽度，改成上限而不是固定值 */
+@media (min-width: 760px) {
+	body.p2-desk-on .p2-desk {
+		width: 100%;
+		max-width: 540px;
+	}
+}
+
+/* ==========================================================================
+   1.96 —— 底部只留“桌面”一个
+   导航改成：底部一个回桌面的按钮，居中摆在原来第三个（无线）的位置。
+   接口 / 无线 / 概览 / 系统 走右上角菜单，不再占底部。
+   ========================================================================== */
+
+body .p2-tabs {
+	justify-content: center;
+	gap: 0;
+}
+
+body .p2-tabs .p2-tab {
+	flex: 0 0 auto;
+	min-width: 104px;
+	width: 104px;
+}
+
+/* 1.98 —— 壁纸面板改成 4 列 × 2 行
+   七张内置 + 一格「自定义」，正好八格，一屏看完不用滚。 */
+body .p2-walls { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+body .p2-wallb-n { font-size: 10px; padding: 12px 5px 4px; }
+body .p2-wallb.is-up { font-size: 11px; padding: 0 4px; text-align: center; line-height: 1.35; }
+
+/* ==========================================================================
+   1.99 —— 把 #indicators 从浮层改回正文流
+   1.84 为了让顶栏里被压成 0 宽的提示条能看见，把它改成 position:fixed 浮在
+   顶栏下面。副作用是 LuCI 有些页面（比如无线概览）会把「刷新」按钮也塞进
+   这个容器 —— 于是按钮变成一个浮在正文上方的框，挡住第一行字，而且因为
+   它挂在 .p2-bar 的 flex 上下文里，点击命不中。现在改成放在 main 开头，
+   就是正常的页面内容，提示条和按钮都能点、也不挡东西。
+   ========================================================================== */
+
+body #indicators {
+	position: static;
+	left: auto;
+	right: auto;
+	top: auto;
+	z-index: auto;
+	width: auto;
+	margin: 0 0 10px;
+	pointer-events: auto;
+}
+
+body #indicators > * {
+	pointer-events: auto;
+}
+
+/* 直接塞进来的按钮（刷新之类）别再拉成整条，缩成小胶囊靠左 */
+body #indicators > button,
+body #indicators > .cbi-button,
+body #indicators > a.cbi-button {
+	align-self: flex-start;
+	width: auto;
+	max-width: 100%;
+	padding: 6px 14px;
+	border-radius: 10px;
+	font-size: 12.5px;
+}
+
+/* ==========================================================================
+   1.100 —— #indicators 内部不再按卡片堆 flex
+   上一版把容器移进正文流后，里面 LuCI 塞的「刷新」还是被 > * 的 flex 卡片
+   规则撑成一整条空心框：字在最左，剩下的空间什么都没有，按钮本身被压扁
+   到点不中。这版改成普通块布局，按钮恢复真实尺寸。
+   ========================================================================== */
+
+body #indicators {
+	display: block;
+	width: auto;
+	max-width: 100%;
+}
+
+body #indicators > * {
+	display: block;
+	width: auto;
+	max-width: 100%;
+	margin: 0 0 6px;
+	padding: 8px 12px;
+	border: 1px solid rgba(255, 255, 255, .1);
+	border-radius: 12px;
+	background: rgba(26, 20, 42, .92);
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--tx);
+	box-shadow: none;
+}
+
+body #indicators > *:last-child { margin-bottom: 0; }
+
+body #indicators h4 {
+	margin: 0 0 6px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--tx3);
+}
+
+body #indicators button,
+body #indicators .cbi-button,
+body #indicators a.cbi-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: auto;
+	min-width: 68px;
+	min-height: 32px;
+	padding: 6px 15px;
+	border-radius: 10px;
+	font-size: 12.5px;
+	line-height: 1.2;
+	pointer-events: auto;
+}
+
+/* ==========================================================================
+   1.103 —— 抽屉：顶部三块不许被压
+   症状：切主题/重进之后，宫格抽屉里“全部功能”标题没了，搜索框被切掉上半，
+   第一组图标顶到搜索框底下，看着像浮层叠在一起。
+   原因：.p2-sheet 是 flex 列，只有 body 写了 flex，head/search/foot 都是
+   默认的 flex:0 1 auto —— 内容一多就被压缩，高度算成几十像素，标题和搜索框
+   一起往上挤；body 起点跟着上移，内容就钻到搜索框下面去了。
+   修法就是给这三块 flex:0 0 auto，再给滚动区 min-height:0（flex 里滚动的
+   必备条件，少了在安卓 WebView 上会整块撑开）。
+   ========================================================================== */
+
+body .p2-sheet-head,
+body .p2-search,
+body .p2-sheet-foot {
+	flex: 0 0 auto;
+}
+
+body .p2-sheet-body {
+	min-height: 0;
+	flex: 1 1 auto;
+}
+
+/* ==========================================================================
+   1.111 —— 收起态底部的小白条
+   抽屉拉下去以后，屏幕最底下留一根 120×5 的白条当抓手：
+   手机往上搓、电脑鼠标点一下，都能把状态面板叫出来。
+   ::before 撑出一块透明热区，免得 5px 太细点不中。
+   ========================================================================== */
+
+.p2-dr-peek {
+	position: fixed;
+	left: 50%;
+	bottom: calc(9px + env(safe-area-inset-bottom));
+	transform: translateX(-50%);
+	width: 120px;
+	height: 5px;
+	border-radius: 3px;
+	background: rgba(255, 255, 255, .5);
+	box-shadow: 0 0 14px rgba(0, 0, 0, .45);
+	z-index: 1400;
+	cursor: pointer;
+	display: none;
+	transition: opacity .22s ease, background .2s ease, width .2s ease;
+}
+
+body.p2-desk-on .p2-dr-peek { display: block; }
+
+/* 抽屉起来了就别再露着，不然压在卡片上 */
+body.p2-dr-on .p2-dr-peek { opacity: 0; pointer-events: none; }
+
+.p2-dr-peek::before {
+	content: '';
+	position: absolute;
+	left: -70px;
+	right: -70px;
+	top: -24px;
+	bottom: -24px;
+}
+
+.p2-dr-peek:hover { background: rgba(255, 255, 255, .8); width: 138px; }
+.p2-dr-peek:active { background: #fff; }
+
+/* ==========================================================================
+   1.112 —— 图表不再反色，改成"透底"
+   1.108/1.110 那两版对图表做 filter: invert()，白底虽然没了，但整块变成
+   墨绿/暗红，跟卡片不搭。这里把反色整体撤掉，只把 SVG 自己的白底和黑框
+   去掉，让它透明地浮在卡片上，图形保持原色（负载的 1/5/15 分钟靠红橙黄
+   分得清，信道分析也还留着强弱色阶）。
+   ========================================================================== */
+
+body #maincontent svg:not([viewBox="0 0 24 24"]) {
+	filter: none !important;
+	background: transparent !important;
+	border: 0 !important;
+}
+
+body #maincontent .cbi-section > div > svg {
+	background: transparent !important;
+	border: 0 !important;
+}
+
+/* 网格线在深底上原本是黑色，提亮一档才看得见 */
+body #maincontent svg:not([viewBox="0 0 24 24"]) line {
+	stroke: rgba(255, 255, 255, .14) !important;
+}
+
+/* ==========================================================================
+   1.115 —— 图表里的刻度、时间标记要看得见
+   原图的文字是 #eee + text-shadow:1px 1px 1px #000，在深底上又糊又灰；
+   统一提成淡紫灰，阴影去掉。
+   ========================================================================== */
+
+body #maincontent svg:not([viewBox="0 0 24 24"]) text {
+	fill: #b6aece !important;
+	text-shadow: none !important;
+}
+
+/* ==========================================================================
+   1.116 —— 图表配色归到主题里
+   LuCI 原生的红橙黄、蓝、绿跟这套深紫不是一家。按元素 id 逐个接管：
+   负载三条按"越近越亮"排紫 → 蓝紫 → 青，无线信号走紫，噪声压成淡红，
+   速率走青绿。fill-opacity 保留原值，层次还在。
+   ========================================================================== */
+
+#load01 { fill: rgba(167, 139, 250, .40) !important; stroke: #a78bfa !important; }
+#load05 { fill: rgba(127, 140, 255, .28) !important; stroke: #7f8cff !important; }
+#load15 { fill: rgba(79, 214, 200, .20) !important; stroke: #4fd6c8 !important; }
+
+#rssi { fill: rgba(167, 139, 250, .34) !important; stroke: #a78bfa !important; }
+#noise { fill: rgba(255, 93, 108, .16) !important; stroke: rgba(255, 93, 108, .7) !important; }
+#rate { fill: rgba(53, 224, 176, .24) !important; stroke: #35e0b0 !important; }
+
+/* ==========================================================================
+   1.116 —— 日志页别糊成一整块
+   内核日志、系统日志两页内容很长，卡片底色叠着壁纸的深压渐变，看上去
+   像贴了一块实心板。这里把这两页单独调透：卡片降到 34%，底下那条压暗
+   渐变也放松一档，光能透上来；日志正文本身不铺底，只把字放大放匀。
+   ========================================================================== */
+
+body.p2-log-page .p2-wall--page::after {
+	background: linear-gradient(180deg,
+		rgba(10, 8, 22, .48) 0%,
+		rgba(10, 8, 22, .62) 28%,
+		rgba(10, 8, 22, .70) 62%,
+		rgba(10, 8, 22, .76) 100%);
+}
+
+body.p2-log-page #maincontent .cbi-section {
+	background: rgba(18, 14, 32, .34);
+	border-color: rgba(255, 255, 255, .06);
+}
+
+body.p2-log-page #maincontent pre {
+	background: transparent !important;
+	border: 0 !important;
+	padding: 10px 0 4px;
+	margin: 0;
+	font-size: 11.5px;
+	line-height: 1.62;
+	color: #a8a1bf;
+}
+
+/* ==========================================================================
+   1.118 —— 宽表格（软件包列表这种）横着能滑
+   原生 cascade 里表格是塞在一条可滚动带子里的，我们没加载它，于是
+   六列硬挤在 980 里，描述列直接被切在屏幕外。这里给表格套一层滚动带，
+   前面几列不折行、最后一列留出宽度自动换行。
+   ========================================================================== */
+
+body #maincontent .p2-tscroll {
+	overflow-x: auto;
+	overflow-y: hidden;
+	-webkit-overflow-scrolling: touch;
+	max-width: 100%;
+	margin: 0 0 4px;
+	padding: 0;
+}
+
+body #maincontent .p2-tscroll table {
+	min-width: 660px;
+	width: 100%;
+}
+
+body #maincontent .p2-tscroll .table th,
+body #maincontent .p2-tscroll .table td { white-space: nowrap; }
+
+/* 末列是描述，放开折行，别把表撑到天边 */
+body #maincontent .p2-tscroll .table th:last-child,
+body #maincontent .p2-tscroll .table td:last-child {
+	white-space: normal;
+	min-width: 180px;
+	max-width: 300px;
+}
+
+body #maincontent .p2-tscroll::-webkit-scrollbar { height: 4px; }
+body #maincontent .p2-tscroll::-webkit-scrollbar-thumb {
+	background: rgba(255, 255, 255, .16);
+	border-radius: 2px;
+}
+
+/* ==========================================================================
+   1.119 —— 弹窗别再"透"着底下那一页
+   安装软件包时的依赖树动辄几百行，弹窗又高又长。原来遮罩是 78% 半透明，
+   滚动时每一帧都要重新混合底下整页内容，安卓上就是一顿一顿的；
+   而且透出来的标题、按钮还跟弹窗文字叠在一起，看着很乱。
+   这里遮罩改成不透明，弹窗自己限高内部滚动，依赖树字号收一档。
+   ========================================================================== */
+
+body #modal_overlay {
+	background: #0a0816;
+	overscroll-behavior: contain;
+}
+
+body #modal_overlay > .modal {
+	max-height: 78vh;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	transform: translateZ(0);
+	will-change: transform;
+}
+
+body #modal_overlay > .modal ul {
+	margin: 6px 0;
+	font-size: 11.5px;
+	line-height: 1.55;
+	color: var(--tx2);
+}
+
+body #modal_overlay > .modal ul ul {
+	font-size: 11px;
+}
+
+/* ==========================================================================
+   1.120 —— 软件包页那块"磁盘空间"进度条
+   原生版是靠 cascade.css 给 .cbi-progressbar 定高度和底色，我们没加载那个
+   文件，它就成了一块零高度的空 div，页面上只剩"磁盘空间："一个标签。
+   这里把它补成一条 24px 的圆角槽 + 紫色渐变填充，文字用 title 属性居中
+   盖在上面 —— 内部那个按百分比定宽的 div 装不下长文本，直接隐藏掉。
+   ========================================================================== */
+
+body .cbi-progressbar {
+	position: relative;
+	display: block;
+	height: 24px;
+	margin: 8px 0 2px;
+	border-radius: 8px;
+	background: rgba(255, 255, 255, .07);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+	overflow: hidden;
+}
+
+body .cbi-progressbar > div {
+	height: 100%;
+	border-radius: 8px;
+	background: linear-gradient(90deg, rgba(139, 108, 255, .9), rgba(91, 123, 255, .85));
+	transition: width .3s var(--ease);
+}
+
+body .cbi-progressbar > div > span { display: none !important; }
+
+body .cbi-progressbar::after {
+	content: attr(title);
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 10px;
+	font-size: 11px;
+	font-weight: 500;
+	color: #efeaff;
+	letter-spacing: .01em;
+	white-space: nowrap;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+	pointer-events: none;
+}
+
+/* ==========================================================================
+   1.121 —— 软件包页顶部那三组字段别挤成三列
+   筛选 / 下载并安装软件包 / 操作 三组并排成三列，每列只有 300 出头，
+   输入框被压到一百多像素，"软件包名称或 URL" 那截直接被切在按钮底下。
+   这版把它们改回竖排：标题一行、控件通栏。
+   ========================================================================== */
+
+body .p2-main .cbi-value.p2-stack-wide {
+	display: block;
+	margin: 0 0 10px;
+}
+
+body .p2-main .cbi-value.p2-stack-wide > .cbi-value-title {
+	display: block;
+	width: auto;
+	padding: 0 0 5px;
+	font-size: 11.5px;
+	color: var(--tx3);
+}
+
+body .p2-main .cbi-value.p2-stack-wide > .cbi-value-field {
+	display: block;
+	width: 100%;
+	min-width: 0;
+	padding: 0;
+}
+
+body .p2-main .cbi-value.p2-stack-wide input,
+body .p2-main .cbi-value.p2-stack-wide select {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+body .p2-main .cbi-value.p2-stack-wide > .cbi-value-field > .cbi-button,
+body .p2-main .cbi-value.p2-stack-wide > .cbi-value-field > button {
+	margin: 0 6px 6px 0;
+}
+
+/* ==========================================================================
+   1.126 —— 软件包列表给点层次
+   表格一直裸铺在页面背景上，几千行的长列表看着就是一片平面。这里套个
+   卡片（圆角 + 半透明底 + 细边 + 落影），表头钉在顶上，按钮不折行。
+   ========================================================================== */
+
+/* 1.149 —— 底/圆角/投影已经挪到 table 自己身上，这层只留一点内边距，
+   否则包裹带和表会各画一圈边，看着像双层框。 */
+body #maincontent .p2-tscroll {
+	padding: 2px 8px 4px;
+}
+
+/* 1.149 —— 卡片外观直接挂在 table 上。
+   LuCI 每 3 秒轮询会把 table 整个换掉，换掉的这一瞬它还没被包进滚动带，
+   于是先按裸表画一帧（无底、无圆角），下一帧再跳成卡片。把背景/圆角/
+   投影搬到 table 自己身上，包不包外观都一样，换表时看不出变化。 */
+body #maincontent table.table {
+	background: rgba(22, 18, 38, .55);
+	border: 1px solid rgba(255, 255, 255, .06);
+	border-radius: 16px;
+	box-shadow: 0 10px 28px rgba(0, 0, 0, .22);
+	font-size: 12.5px;
+	border-collapse: separate;
+	border-spacing: 0;
+	overflow: hidden;
+}
+
+/* 滚动锚定：内容被换掉时别让浏览器自己找位置对齐，那样会整页一顶 */
+body #maincontent { overflow-anchor: none; }
+
+body #maincontent .p2-tscroll .table {
+	font-size: 12.5px;
+}
+
+/* 表头不做 sticky。这个容器是横向滚动 + 纵向裁切（overflow-y: hidden），
+   sticky 拿不到可用的滚动上下文，表头会浮在数据行上，看着就是两行叠一起。 */
+body #maincontent .p2-tscroll .table tr:first-child th {
+	position: static;
+	background: transparent;
+	box-shadow: none;
+	border-bottom: 1px solid rgba(255, 255, 255, .1);
+}
+
+body #maincontent .p2-tscroll .table td {
+	padding: 9px 8px;
+}
+
+body #maincontent .p2-tscroll .cbi-button,
+body #maincontent .p2-tscroll button {
+	white-space: nowrap;
+}
+
+body #maincontent .p2-tscroll .table td:first-child {
+	color: #e6e1ff;
+	font-weight: 500;
+}
+
+/* ==========================================================================
+   1.129 —— 概览页“端口状态”那排卡片
+   原生靠 cascade.css 给 .ifacebox 定 inline-block 和固定宽度，我们没加载
+   那个文件，四张卡片在窄屏里被压成一条条，里面“属于以下网桥”这类文字
+   一个字一行地竖着排。这里补回卡片宽度和换行规则。
+   ========================================================================== */
+
+body #maincontent .ifacebox {
+	display: inline-block;
+	vertical-align: top;
+	width: calc(25% - 8px);
+	min-width: 180px;
+	margin: 0 8px 10px 0;
+	box-sizing: border-box;
+}
+
+body #maincontent .ifacebox-head {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+body #maincontent .ifacebox-body {
+	white-space: normal !important;
+	word-break: break-word;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+	body #maincontent .ifacebox {
+		width: calc(50% - 8px);
+		min-width: 0;
+	}
+}
+
+/* 1.150 —— 端口状态那排：四张卡等宽、等高、底边对齐。
+   以前是 inline-block + 百分比宽度，wan 那张因为内容长自己撑宽，
+   lan1~3 又矮一截，"未连接"三张和 wan 参差不齐。改成父层 flex，
+   子卡拉伸到同一高度，内容多的往长里排，底边仍然平齐。 */
+body #maincontent div:has(> .ifacebox) {
+	display: flex !important;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: stretch;
+}
+
+body #maincontent div:has(> .ifacebox) > .ifacebox {
+	flex: 1 1 calc(25% - 10px);
+	width: auto !important;
+	min-width: 150px;
+	margin: 0 !important;
+	display: flex;
+	flex-direction: column;
+	background: rgba(255, 255, 255, .035);
+	border: 1px solid rgba(255, 255, 255, .055);
+}
+
+body #maincontent div:has(> .ifacebox) > .ifacebox > .ifacebox-body {
+	flex: 1 1 auto;
+}
+
+body #maincontent div:has(> .ifacebox) > .ifacebox > .ifacebox-head {
+	flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+	body #maincontent div:has(> .ifacebox) > .ifacebox {
+		flex: 1 1 calc(50% - 10px);
+	}
+}
+
+
+/* ==========================================================================
+   1.144 —— 状态页那种多列表：按钮别竖排，窄列允许折行
+   关联站点表在 980 视口下 6~7 列挤在 874px 里，最后一列的
+   「断开连接」被压成一字一行，看着像坏掉。
+   ========================================================================== */
+table.cbi-section-table th:last-child,
+table.cbi-section-table td:last-child {
+	white-space: nowrap;
+}
+
+table.cbi-section-table td .cbi-button,
+table.cbi-section-table td button {
+	white-space: nowrap;
+	min-width: 64px;
+	font-size: 12px;
+	padding: 6px 8px;
+}
+
+/* 主机名/速率这类长内容折行，别把整列撑爆 */
+table.cbi-section-table td:nth-child(3),
+table.cbi-section-table td:nth-child(5) {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+
+/* ==========================================================================
+   1.146 —— 关联站点表改成两排
+   第一列（网络 / 接入点）独占上面一整行，MAC、主机、信号、速率、按钮
+   平分下面一行。不再强行把 6 列塞进 874px，也不用横向滑。
+   ========================================================================== */
+@media (max-width: 1100px) {
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)),
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tbody {
+		display: block;
+		width: 100%;
+		min-width: 0;
+	}
+
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		width: 100%;
+		padding: 8px 0;
+	}
+
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr + tr {
+		border-top: 1px solid rgba(255, 255, 255, .06);
+	}
+
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr > th,
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr > td {
+		display: block;
+		flex: 1 1 0;
+		min-width: 0;
+		padding: 4px 6px;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	/* 第一列：上面独占一行 */
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr > *:first-child {
+		flex: 0 0 100%;
+		padding: 0 6px 6px;
+		font-weight: 600;
+		color: #e6e1ff;
+	}
+
+	/* 最后一列（按钮）不参与平分：按内容宽度靠右，别被压成竖排字 */
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr > *:last-child {
+		flex: 0 0 auto;
+		margin-left: auto;
+		white-space: nowrap;
+		text-align: right;
+	}
+
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr > *:last-child .cbi-button,
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr > *:last-child button {
+		white-space: nowrap;
+		min-width: 76px;
+	}
+
+	/* 块布局下没有列对齐，表头整行藏掉，靠内容自己看 */
+	body #maincontent table.cbi-section-table:has(tr:first-child > th:nth-child(4)) tr:first-child {
+		display: none;
+	}
+}
+/* ==========================================================================
+   1.153 —— 设置页的下拉框和密码框
+   原生 cascade 里 select 是 height:auto 的一行高，我们没加载它，select
+   就按内容撑开、把整张 option 列表摊在页面上（路由器密码页那种一长条）。
+   这里锁死一行高度，多出来的裁掉；密码框右边那个"显示密码"按钮是
+   flex 里的兄弟节点，宽度一挤就掉到下一行变成小方块，改成贴在输入框右侧。
+   ========================================================================== */
+body #maincontent select,
+body #maincontent .cbi-input-select {
+	height: 36px !important;
+	min-height: 36px;
+	max-height: 36px;
+	padding: 6px 10px !important;
+	overflow: hidden;
+	appearance: auto;
+	-webkit-appearance: menulist;
+	vertical-align: middle;
+}
+
+body #maincontent .cbi-value-field {
+	position: relative;
+}
+
+/* 输入框 + 右侧小按钮排成一行，按钮不参与挤压 */
+body #maincontent .cbi-value-field:has(> .cbi-button-toggle) {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+body #maincontent .cbi-value-field > .cbi-button-toggle,
+body #maincontent .cbi-value-field > button.cbi-button-toggle {
+	position: static;
+	flex: 0 0 auto;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	margin: 0;
+	border-radius: 9px;
+	line-height: 34px;
+	text-align: center;
+}
+
+body #maincontent .cbi-value-field > .cbi-button-toggle + * {
+	margin-left: 0;
+}
+/* ==========================================================================
+   1.155 —— 路由器密码页那两处
+   诊断结果：页面里 select 是 0 个，用户名那一长串其实是 <ul> 里 11 个 <li>，
+   被整条摊开显示；密码框旁边有三个 27px 宽的小按钮，宽度不够掉到了下一行。
+   这里把 ul 收成一行高、点一下展开，按钮贴回输入框右侧。
+   ========================================================================== */
+/* 密码框右边那个按钮：不再参与行内挤压，直接贴在输入框右端 */
+body #maincontent .cbi-value-field .cbi-button.cbi-button-neutral {
+	position: absolute;
+	right: 5px;
+	top: 5px;
+	width: 30px;
+	height: 26px;
+	min-width: 0;
+	padding: 0;
+	margin: 0;
+	border-radius: 8px;
+	line-height: 26px;
+	font-size: 13px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+body #maincontent .cbi-value-field > input[type=password],
+body #maincontent .cbi-value-field > .cbi-input-password {
+	padding-right: 42px !important;
+}
+/* ==========================================================================
+   1.158 —— 还原 LuCI 原生下拉（.cbi-dropdown）
+   诊断：用户名那栏是 DIV.cbi-dropdown 里一条 ul（11 个 li），cascade.css 里
+   本来规定"收起时只显示选中项、展开时 ul 绝对定位飘在下面"，这个文件我们
+   没加载，于是 11 项全平铺，页面像被拆开。这里把这条规则补回来。
+   ========================================================================== */
+body #maincontent .cbi-dropdown {
+	position: relative;
+	display: block;
+	width: 100%;
+	min-height: 36px;
+	border: 1px solid var(--line2);
+	border-radius: 9px;
+	background: var(--s2);
+	cursor: pointer;
+	box-sizing: border-box;
+}
+
+body #maincontent .cbi-dropdown > ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+}
+
+body #maincontent .cbi-dropdown > ul > li {
+	padding: 8px 12px;
+	line-height: 1.4;
+	font-size: 13.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* 收起：只留选中那一项。p2-open 是我们自己打的开合标记，
+   不能让它落进 :not(.open) 里被一起藏掉。 */
+body #maincontent .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul > li { display: none; }
+body #maincontent .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul > li.selected,
+body #maincontent .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul > li[selected] { display: block; }
+
+/* 一个都没选中时露第一项，别留个空框 */
+@supports selector(:has(*)) {
+	body #maincontent .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul:not(:has(> li.selected)):not(:has(> li[selected])) > li:first-child {
+		display: block;
+	}
+}
+
+/* 展开：整条飘在下面，盖住内容，不撑开行 */
+body #maincontent .cbi-dropdown.open > ul,
+body #maincontent .cbi-dropdown[open] > ul,
+body #maincontent .cbi-dropdown.p2-open > ul {
+	position: absolute;
+	left: 0 !important;
+	right: 0 !important;
+	top: 100% !important;
+	margin-top: 4px;
+	padding: 4px 0;
+	max-height: 320px;
+	overflow-y: auto;
+	overflow-x: hidden;
+	-webkit-overflow-scrolling: touch;
+	background: #1b1630;
+	border: 1px solid rgba(255, 255, 255, .12);
+	border-radius: 10px;
+	box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+	z-index: 960;
+	display: block !important;
+}
+
+body #maincontent .cbi-dropdown.open > ul > li,
+body #maincontent .cbi-dropdown[open] > ul > li,
+body #maincontent .cbi-dropdown.p2-open > ul > li { display: block !important; }
+
+body #maincontent .cbi-dropdown.open > ul > li:hover,
+body #maincontent .cbi-dropdown[open] > ul > li:hover,
+body #maincontent .cbi-dropdown.p2-open > ul > li:hover,
+body #maincontent .cbi-dropdown.open > ul > li.selected {
+	background: rgba(139, 108, 255, .18);
+}
+
+/* 浮层要能从卡片里探出来 */
+body #maincontent .cbi-dropdown.p2-open,
+body #maincontent .cbi-value-field:has(.cbi-dropdown.p2-open),
+body #maincontent .cbi-section:has(.cbi-dropdown.p2-open),
+body #maincontent .cbi-section-node:has(.cbi-dropdown.p2-open) {
+	overflow: visible !important;
+}
+
+body #maincontent .cbi-dropdown.p2-open { z-index: 955; }
+
+/* 展开时的小箭头 */
+body #maincontent .cbi-dropdown::after {
+	content: "";
+	position: absolute;
+	right: 12px;
+	top: 50%;
+	width: 7px;
+	height: 7px;
+	margin-top: -5px;
+	border-right: 1.5px solid rgba(255, 255, 255, .5);
+	border-bottom: 1.5px solid rgba(255, 255, 255, .5);
+	transform: rotate(45deg);
+	pointer-events: none;
+}
+
+body #maincontent .cbi-dropdown.open::after {
+	transform: rotate(-135deg);
+	margin-top: -2px;
+}
+/* ==========================================================================
+   1.163 —— 自绘下拉（替掉安卓那个白框原生弹层）
+   收起：36px 的框，露当前值和箭头；展开：下面浮一块紫黑列表。
+   选项和值仍是同步回原 .cbi-dropdown 的，提交链路不变。
+   ========================================================================== */
+body #maincontent .p2-sel {
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: 36px;
+	padding: 0 34px 0 12px;
+	border: 1px solid var(--line2);
+	border-radius: 9px;
+	background: var(--s2);
+	color: var(--tx);
+	font-size: 13.5px;
+	line-height: 1;
+	cursor: pointer;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+body #maincontent .p2-sel-val {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+body #maincontent .p2-sel::after {
+	content: "";
+	position: absolute;
+	right: 13px;
+	top: 50%;
+	width: 7px;
+	height: 7px;
+	margin-top: -5px;
+	border-right: 1.5px solid rgba(255, 255, 255, .5);
+	border-bottom: 1.5px solid rgba(255, 255, 255, .5);
+	transform: rotate(45deg);
+	pointer-events: none;
+}
+
+body #maincontent .p2-sel.p2-open::after {
+	transform: rotate(-135deg);
+	margin-top: -2px;
+}
+
+body #maincontent .p2-sel-list {
+	display: none;
+	position: absolute;
+	left: -1px;
+	right: -1px;
+	top: calc(100% + 4px);
+	margin: 0;
+	padding: 4px 0;
+	list-style: none;
+	max-height: 320px;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	background: #1b1630;
+	border: 1px solid rgba(255, 255, 255, .12);
+	border-radius: 10px;
+	box-shadow: 0 16px 40px rgba(0, 0, 0, .62);
+	z-index: 970;
+}
+
+body #maincontent .p2-sel.p2-open .p2-sel-list { display: block; }
+
+body #maincontent .p2-sel-list li {
+	padding: 9px 12px;
+	font-size: 13.5px;
+	line-height: 1.4;
+	color: var(--tx2);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+body #maincontent .p2-sel-list li.on {
+	color: #fff;
+	background: rgba(139, 108, 255, .22);
+}
+
+body #maincontent .p2-sel-list li:active {
+	background: rgba(139, 108, 255, .34);
+}
+
+/* 浮层要能从卡片里探出来 */
+body #maincontent .cbi-value-field:has(.p2-sel.p2-open),
+body #maincontent .cbi-section:has(.p2-sel.p2-open),
+body #maincontent .cbi-section-node:has(.p2-sel.p2-open) {
+	overflow: visible !important;
+}
+
+/* ==========================================================================
+   1.187 —— 软件包列表：描述列收窄，右侧「安装 / 卸载」列露出来
+   这张表没有滚动带（wrapTables 只加类不包 div），描述一长就把操作列顶出屏幕。
+   ========================================================================== */
+
+body.p2-pkg #maincontent table.table {
+	table-layout: fixed;
+	width: 100%;
+}
+
+body.p2-pkg #maincontent table.table th,
+body.p2-pkg #maincontent table.table td {
+	white-space: normal;
+	word-break: break-word;
+	padding: 8px 6px;
+	font-size: 12px;
+}
+
+/* 名称列给宽一点，版本/大小固定窄列，描述吃剩下的，操作列只放按钮 */
+body.p2-pkg #maincontent table.table th:nth-child(1),
+body.p2-pkg #maincontent table.table td:nth-child(1) { width: 30%; }
+body.p2-pkg #maincontent table.table th:nth-child(2),
+body.p2-pkg #maincontent table.table td:nth-child(2) { width: 17%; }
+body.p2-pkg #maincontent table.table th:nth-child(3),
+body.p2-pkg #maincontent table.table td:nth-child(3) { width: 13%; }
+body.p2-pkg #maincontent table.table th:nth-child(4),
+body.p2-pkg #maincontent table.table td:nth-child(4) { width: auto; }
+
+body.p2-pkg #maincontent table.table th:last-child,
+body.p2-pkg #maincontent table.table td:last-child {
+	width: 84px;
+	white-space: nowrap;
+	text-align: right;
+}
+
+body.p2-pkg #maincontent table.table td:last-child .cbi-button,
+body.p2-pkg #maincontent table.table td:last-child button {
+	font-size: 11.5px;
+	padding: 5px 10px;
+	min-width: 0;
+}
+
+/* ==========================================================================
+   1.188 —— 页脚「保存并应用」拆成两段：主按钮 + 小箭头
+   之前整条是一个下拉，热区又窄又低，手指一滑就点偏。
+   主按钮走 ui.changes.apply()，与官方按钮同一条链路；箭头只负责展开。
+   ========================================================================== */
+
+body #maincontent .cbi-page-actions .p2-split {
+	position: relative;
+	display: flex;
+	flex: 1 1 220px;
+	min-width: 0;
+	height: 36px;
+	align-items: stretch;
+}
+
+body #maincontent .p2-split-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 36px;
+	padding: 0 14px;
+	border-radius: 9px !important;
+	width: 100%;
+	font-size: 13.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+body #maincontent .p2-split-arrow {
+	flex: 0 0 38px;
+	width: 38px;
+	height: 36px;
+	margin-left: 1px;
+	padding: 0;
+	border-radius: 0 9px 9px 0 !important;
+	font-size: 11px;
+	line-height: 1;
+	letter-spacing: 0;
+}
+
+body #maincontent .p2-split-menu {
+	position: absolute;
+	right: 0;
+	/* 页脚贴着页面底边，往下展开直接出屏，改成往上弹 */
+	bottom: calc(100% + 6px);
+	min-width: 168px;
+	margin: 0;
+	padding: 4px 0;
+	list-style: none;
+	background: #1b1630;
+	border: 1px solid rgba(255, 255, 255, .12);
+	border-radius: 10px;
+	box-shadow: 0 16px 40px rgba(0, 0, 0, .62);
+	z-index: 980;
+}
+
+body #maincontent .p2-split-menu li {
+	padding: 10px 14px;
+	font-size: 13.5px;
+	line-height: 1.3;
+	color: var(--tx);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+body #maincontent .p2-split-menu li:active {
+	background: rgba(139, 108, 255, .34);
+}
+
+/* ==========================================================================
+   1.195 —— LED 配置页的两个多选列表
+   设备 / 触发模式在原版是两列小方块，手机上根本点不准。
+   这里把每行拉到 44px、整行可点、勾选框放大，列表给个滚动高度。
+   ========================================================================== */
+
+body.p2-led #maincontent .cbi-multiselect,
+body.p2-led #maincontent .cbi-multiselect-container,
+body.p2-led #maincontent .cbi-value-field .cbi-multiselect {
+	max-height: 360px;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	padding: 2px 0;
+}
+
+body.p2-led #maincontent .cbi-multiselect label,
+body.p2-led #maincontent .cbi-multiselect > div {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 2px 8px;
+	margin: 1px 0;
+	border-radius: 8px;
+	cursor: pointer;
+}
+
+body.p2-led #maincontent .cbi-multiselect label:active,
+body.p2-led #maincontent .cbi-multiselect > div:active {
+	background: rgba(139, 108, 255, .18);
+}
+
+body.p2-led #maincontent .cbi-multiselect input[type="checkbox"] {
+	width: 20px;
+	height: 20px;
+	min-height: 0;
+	margin: 0 10px 0 0;
+	padding: 0;
+	flex: 0 0 auto;
+	accent-color: #8b6cff;
+}
+
+body.p2-led #maincontent .cbi-multiselect img,
+body.p2-led #maincontent .cbi-multiselect .icon {
+	flex: 0 0 auto;
+	margin-right: 8px;
+}
+
+/* 选中的行给个底色，不用盯着小方块看 */
+body.p2-led #maincontent .cbi-multiselect label:has(input:checked),
+body.p2-led #maincontent .cbi-multiselect > div:has(input:checked) {
+	background: rgba(139, 108, 255, .14);
+}
+
+/* ==========================================================================
+   1.200 —— 弹窗里的 .cbi-dropdown
+   LED 编辑这类表单整个挂在 #modal_overlay 里，1.158 那套规则只写了
+   body #maincontent ...，于是一条都没命中，ul 摊平、点不动。这里原样复制一份。
+   ========================================================================== */
+body #modal_overlay .cbi-dropdown {
+	position: relative;
+	display: block;
+	width: 100%;
+	min-height: 36px;
+	border: 1px solid var(--line2);
+	border-radius: 9px;
+	background: var(--s2);
+	cursor: pointer;
+	box-sizing: border-box;
+}
+
+body #modal_overlay .cbi-dropdown > ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+}
+
+body #modal_overlay .cbi-dropdown > ul > li {
+	padding: 8px 12px;
+	line-height: 1.4;
+	font-size: 13.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* 收起：只留选中那一项。p2-open 是我们自己打的开合标记，
+   不能让它落进 :not(.open) 里被一起藏掉。 */
+body #modal_overlay .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul > li { display: none; }
+body #modal_overlay .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul > li.selected,
+body #modal_overlay .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul > li[selected] { display: block; }
+
+/* 一个都没选中时露第一项，别留个空框 */
+@supports selector(:has(*)) {
+	body #modal_overlay .cbi-dropdown:not(.open):not([open]):not(.p2-open) > ul:not(:has(> li.selected)):not(:has(> li[selected])) > li:first-child {
+		display: block;
+	}
+}
+
+/* 展开：整条飘在下面，盖住内容，不撑开行 */
+body #modal_overlay .cbi-dropdown.open > ul,
+body #modal_overlay .cbi-dropdown[open] > ul,
+body #modal_overlay .cbi-dropdown.p2-open > ul {
+	position: absolute;
+	left: 0 !important;
+	right: 0 !important;
+	top: 100% !important;
+	margin-top: 4px;
+	padding: 4px 0;
+	max-height: 320px;
+	overflow-y: auto;
+	overflow-x: hidden;
+	-webkit-overflow-scrolling: touch;
+	background: #1b1630;
+	border: 1px solid rgba(255, 255, 255, .12);
+	border-radius: 10px;
+	box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+	z-index: 960;
+	display: block !important;
+}
+
+body #modal_overlay .cbi-dropdown.open > ul > li,
+body #modal_overlay .cbi-dropdown[open] > ul > li,
+body #modal_overlay .cbi-dropdown.p2-open > ul > li { display: block !important; }
+
+body #modal_overlay .cbi-dropdown.open > ul > li:hover,
+body #modal_overlay .cbi-dropdown[open] > ul > li:hover,
+body #modal_overlay .cbi-dropdown.p2-open > ul > li:hover,
+body #modal_overlay .cbi-dropdown.open > ul > li.selected {
+	background: rgba(139, 108, 255, .18);
+}
+
+/* 浮层要能从卡片里探出来 */
+body #modal_overlay .cbi-dropdown.p2-open,
+body #modal_overlay .cbi-value-field:has(.cbi-dropdown.p2-open),
+body #modal_overlay .cbi-section:has(.cbi-dropdown.p2-open),
+body #modal_overlay .cbi-section-node:has(.cbi-dropdown.p2-open) {
+	overflow: visible !important;
+}
+
+body #modal_overlay .cbi-dropdown.p2-open { z-index: 955; }
+
+/* 展开时的小箭头 */
+body #modal_overlay .cbi-dropdown::after {
+	content: "";
+	position: absolute;
+	right: 12px;
+	top: 50%;
+	width: 7px;
+	height: 7px;
+	margin-top: -5px;
+	border-right: 1.5px solid rgba(255, 255, 255, .5);
+	border-bottom: 1.5px solid rgba(255, 255, 255, .5);
+	transform: rotate(45deg);
+	pointer-events: none;
+}
+
+body #modal_overlay .cbi-dropdown.open::after {
+	transform: rotate(-135deg);
+	margin-top: -2px;
+}
+
+/* 弹窗里选择行加高，手指好点 */
+body #modal_overlay .cbi-dropdown > ul > li { min-height: 40px; display: flex; align-items: center; gap: 8px; }
+body #modal_overlay .cbi-dropdown > ul > li.selected { background: rgba(139,108,255,.20); }
+body #modal_overlay .cbi-dropdown > ul > li input[type=checkbox] { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
+body #modal_overlay .modal.cbi-modal { max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }

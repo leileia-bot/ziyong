@@ -1,0 +1,18 @@
+{
+    "luci-theme-argon": {
+        "description": "Grant UCI access for luci-theme-argon",
+        "read": {
+            "ubus": {
+                "luci.argon_appearance": [
+                    "get"
+                ],
+                "luci.argon": [
+                    "dashboard"
+                ]
+            },
+            "uci": [
+                "argon"
+            ]
+        }
+    }
+}

@@ -1,0 +1,756 @@
+#!/bin/sh
+# Pocket 2 的后端：首页数据 + 快捷设置读写。
+# 只依赖固件自带的 jshn / uci，没有额外包。
+# 顺序要紧：jshn 的 json_load 会重置上下文，所以先把值取进 shell 变量，最后才 json_init。
+
+. /usr/share/libubox/jshn.sh
+
+read_uptime() {
+	read -r up _ < /proc/uptime
+	echo "${up%%.*}"
+}
+
+release_field() {
+	sed -n "s/^$1=['\"]\(.*\)['\"]/\1/p" /etc/openwrt_release 2>/dev/null | head -n 1
+}
+
+uci_get() { uci -q get "$1" 2>/dev/null; }
+
+do_status() {
+	local up host distro rev
+	up=$(read_uptime)
+	host=$(cat /proc/sys/kernel/hostname 2>/dev/null)
+	distro=$(release_field DISTRIB_ID)
+	rev=$(release_field DISTRIB_REVISION)
+
+	json_init
+	json_add_string hostname "$host"
+	json_add_int uptime "${up:-0}"
+	json_add_object system
+		json_add_string distro "$distro"
+		json_add_string revision "$rev"
+	json_close_object
+
+	# 天气并进 status 里一起回：首页本来就调这个接口，它一直是通的，
+	# 不用再另开通道。没缓存就后台补一份，不拖慢首页。
+	# 没有缓存就当场取一次（首次会慢一秒，之后都走缓存）。
+	# 放后台会导致这一次请求拿不到天气，页面就得再刷一次。
+	[ -f "$WX_CACHE" ] || do_weather >/dev/null 2>&1
+
+	WXT=$(jsonfilter -s "$(cat "$WX_CACHE" 2>/dev/null)" -e '@.t' 2>/dev/null)
+	WXC=$(jsonfilter -s "$(cat "$WX_CACHE" 2>/dev/null)" -e '@.code' 2>/dev/null)
+
+	if [ -n "$WXT" ]; then
+		json_add_object weather
+			json_add_int t "${WXT%.*}"
+			json_add_int code "${WXC:-0}"
+		json_close_object
+	fi
+
+	json_dump
+}
+
+# ------------------------------------------------------------------ 天气
+# 路由器自己出去取，前端同源调用，不受浏览器跨域和 CSP 干扰。
+# 结果在 /tmp 缓存 30 分钟，首页反复打开不会一直打接口。
+WX_CACHE=/tmp/p2-weather.json
+WX_TTL=30
+
+urlenc() {
+	printf '%s' "$1" | od -An -v -tx1 | tr -s ' ' '\n' | sed '/^$/d; s/^/%/' | tr -d '\n'
+}
+
+wx_fetch() {
+	local out
+	out=$(wget -q -T 8 --no-check-certificate -O - "$1" 2>/dev/null)
+	[ -n "$out" ] || out=$(wget -q -T 8 -O - "$1" 2>/dev/null)
+	printf '%s' "$out"
+}
+
+do_weather() {
+	local lat lon json t c WX_URL
+
+	if [ -f "$WX_CACHE" ] && [ -n "$(find "$WX_CACHE" -mmin -$WX_TTL 2>/dev/null)" ]; then
+		# 顺手保证静态那份在（.json 会被 uhttpd 拦，只能包成 .js）
+		[ -f /www/luci-static/pocket2/wx.js ] || {
+			mkdir -p /www/luci-static/pocket2
+			echo "window.__p2wx=$(cat "$WX_CACHE");" > /www/luci-static/pocket2/wx.js 2>/dev/null
+		}
+		cat "$WX_CACHE"
+		return
+	fi
+
+	lat=$(uci_get pocket2.weather.lat); lat=${lat:-45.62}
+	lon=$(uci_get pocket2.weather.lon); lon=${lon:-122.84}
+
+	# 有的 busybox wget 不认 --no-check-certificate，认不出来就退回去再试一次
+	WX_URL="https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&timezone=Asia%2FShanghai"
+	json=$(wget -q -T 8 --no-check-certificate -O - "$WX_URL" 2>/dev/null)
+	[ -n "$json" ] || json=$(wget -q -T 8 -O - "$WX_URL" 2>/dev/null)
+
+	t=$(echo "$json" | jsonfilter -e '@.current.temperature_2m' 2>/dev/null)
+	c=$(echo "$json" | jsonfilter -e '@.current.weather_code' 2>/dev/null)
+
+	case "$t" in
+		''|*[!0-9.-]*)
+			echo '{"ok":false}'
+			return
+			;;
+	esac
+
+	c=${c:-0}
+
+	# 三份：一份给模板读，一份挂到 web 根给页面直接 XHR，一份回给调用方
+	OUT="{\"ok\":true,\"t\":$t,\"code\":$c}"
+	echo "$OUT" > "$WX_CACHE"
+	mkdir -p /www/luci-static/pocket2 2>/dev/null
+	# 用 .js 而不是 .json：uhttpd 只放行常见的静态扩展名
+	echo "window.__p2wx=$OUT;" > /www/luci-static/pocket2/wx.js 2>/dev/null || true
+	echo "$OUT"
+}
+
+# ------------------------------------------------------------------ 快捷设置
+ALLOW_KEYS="system.@system[0].hostname
+wireless.@wifi-device[0].disabled
+wireless.@wifi-iface[0].ssid
+wireless.@wifi-iface[0].key
+network.lan.ipaddr
+network.wan.dns
+network.wan.peerdns
+dhcp.lan.ignore
+system.ntp.enabled
+system.ntp.server
+firewall.@defaults[0].input"
+
+
+# 桌面抽屉用的实时数据：CPU、内存、温度、上下行速率。
+# CPU 和速率都得两次采样才有意义，上次的采样留在 /tmp，下次来的时候做差。
+do_live() {
+	local t1 i1 t2 i2 cpu=0 mt ma mem=0 tmp=0 c z rx=0 tx=0 prx=0 ptx=0 pnow=0 now dt rxd=0 txd=0
+	local wandev lanip wanip fw
+
+	set -- $(awk '/^cpu /{t=$2+$3+$4+$5+$6+$7+$8; i=$5+$6; print t, i; exit}' /proc/stat 2>/dev/null)
+	t2=${1:-0}
+	i2=${2:-0}
+	if [ -f /tmp/p2.live.cpu ]; then
+		read -r t1 i1 < /tmp/p2.live.cpu 2>/dev/null
+		dt=$((t2 - ${t1:-0}))
+		if [ "$dt" -gt 0 ]; then
+			cpu=$(( (dt - (i2 - ${i1:-0})) * 100 / dt ))
+			[ "$cpu" -lt 0 ] && cpu=0
+			[ "$cpu" -gt 100 ] && cpu=100
+		fi
+	fi
+	echo "$t2 $i2" > /tmp/p2.live.cpu
+
+	mt=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null)
+	ma=$(awk '/^MemAvailable:/{print $2; exit}' /proc/meminfo 2>/dev/null)
+	[ -n "$mt" ] && [ -n "$ma" ] && [ "$mt" -gt 0 ] 2>/dev/null && mem=$(( (mt - ma) * 100 / mt ))
+
+	# 温度：各 thermal zone 取最高，内核给的是毫度
+	for z in /sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		c=$(cat "$z" 2>/dev/null)
+		[ -n "$c" ] || continue
+		c=$((c / 1000))
+		[ "$c" -gt "$tmp" ] && tmp=$c
+	done
+
+	# 速率：wan 侧接口累计字节做差，除上间隔
+	now=$(date +%s)
+	for z in /sys/class/net/wan* /sys/class/net/pppoe-wan /sys/class/net/eth1; do
+		[ -r "$z/statistics/rx_bytes" ] || continue
+		c=$(cat "$z/statistics/rx_bytes" 2>/dev/null)
+		rx=$((rx + ${c:-0}))
+		c=$(cat "$z/statistics/tx_bytes" 2>/dev/null)
+		tx=$((tx + ${c:-0}))
+	done
+	if [ -f /tmp/p2.live.net ]; then
+		read -r pnow prx ptx < /tmp/p2.live.net 2>/dev/null
+		dt=$((now - ${pnow:-0}))
+		if [ "$dt" -gt 0 ] && [ "${prx:-0}" -gt 0 ] && [ "$rx" -ge "${prx:-0}" ]; then
+			rxd=$(( (rx - prx) / dt ))
+			txd=$(( (tx - ${ptx:-0}) / dt ))
+			[ "$txd" -lt 0 ] && txd=0
+		fi
+	fi
+	echo "$now $rx $tx" > /tmp/p2.live.net
+
+	# WAN / 内网地址、固件版本，抽屉里当一行信息用
+	wandev=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+	[ -n "$wandev" ] && wanip=$(ip -4 -o addr show dev "$wandev" 2>/dev/null | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n 1)
+	lanip=$(ip -4 -o addr show dev br-lan 2>/dev/null | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n 1)
+	[ -n "$lanip" ] || lanip=$(uci_get network.lan.ipaddr)
+	fw=$(release_field DISTRIB_REVISION | tr -d '"\\' | cut -c 1-24)
+
+	# 直接吐 JSON，不绕 jshn：这里全是整数，没必要多一层
+	printf '{"ok":1,"cpu":%d,"mem":%d,"temp":%d,"rx":%d,"tx":%d,"up":%d,"wan":"%s","lan":"%s","fw":"%s"}\n' \
+		"$cpu" "$mem" "$tmp" "$rxd" "$txd" "$(read_uptime)" "${wanip:--}" "${lanip:--}" "${fw:--}"
+}
+
+do_rc_wifi() {
+	local cur want n i
+	cur=$(uci -q get wireless.@wifi-device[0].disabled 2>/dev/null)
+	[ "$cur" = "1" ] && want=0 || want=1
+	n=$(uci -q show wireless 2>/dev/null | grep -c 'wifi-device[0-9]*\.type')
+	[ "${n:-0}" -gt 0 ] || n=1
+	i=0
+	while [ "$i" -lt "$n" ]; do
+		uci set "wireless.@wifi-device[$i].disabled=$want" 2>/dev/null
+		i=$((i + 1))
+	done
+	uci commit wireless 2>/dev/null
+	( wifi reload >/dev/null 2>&1 & )
+	if [ "$want" = "1" ]; then
+		echo '{"ok":1,"msg":"无线已关闭","on":0}'
+	else
+		echo '{"ok":1,"msg":"无线已开启","on":1}'
+	fi
+}
+
+do_rc_wifi_state() {
+	local cur
+	cur=$(uci -q get wireless.@wifi-device[0].disabled 2>/dev/null)
+	if [ "$cur" = "1" ]; then echo '{"ok":1,"on":0}'; else echo '{"ok":1,"on":1}'; fi
+}
+
+# 抽屉里的动作。只认白名单，别把这脚本变成万能命令执行口子。
+do_rc() {
+	local act
+	take_args
+	act=$(arg_get act)
+	case "$act" in
+		cache)
+			rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
+			echo '{"ok":1,"msg":"缓存已清"}'
+			;;
+		net)
+			( /etc/init.d/network restart >/dev/null 2>&1 & )
+			echo '{"ok":1,"msg":"网络正在重启"}'
+			;;
+		wifi)
+			do_rc_wifi
+			;;
+		wifistate)
+			do_rc_wifi_state
+			;;
+		reboot)
+			( sleep 2; reboot ) >/dev/null 2>&1 &
+			echo '{"ok":1,"msg":"设备正在重启"}'
+			;;
+		*)
+			echo '{"ok":0,"msg":"不支持的动作"}'
+			;;
+	esac
+}
+
+do_quick() {
+	local v
+
+	echo '{"entries":['
+
+	if uci_get system.@system[0] >/dev/null 2>&1; then
+		echo "{\"id\":\"hostname\",\"label\":\"主机名\",\"icon\":\"host\",\"fields\":[{\"key\":\"system.@system[0].hostname\",\"label\":\"设备名称\",\"type\":\"text\",\"value\":\"$(uci_get system.@system[0].hostname)\",\"ph\":\"OpenWrt\"}]},"
+	fi
+
+	if uci_get wireless.@wifi-device[0] >/dev/null 2>&1; then
+		v=$(uci_get wireless.@wifi-device[0].disabled); v=${v:-0}
+		printf '{"id":"wifi","label":"无线","icon":"wireless2","fields":['
+		printf '{"key":"wireless.@wifi-device[0].disabled","label":"关闭无线","type":"toggle","value":"%s"},' "$v"
+		printf '{"key":"wireless.@wifi-iface[0].ssid","label":"SSID","type":"text","value":"%s","ph":"WiFi 名称"},' "$(uci_get wireless.@wifi-iface[0].ssid)"
+		printf '{"key":"wireless.@wifi-iface[0].key","label":"密码","type":"password","value":"","ph":"留空则不修改"}]},'
+	fi
+
+	if uci_get network.lan >/dev/null 2>&1; then
+		printf '{"id":"lan","label":"局域网","icon":"lan","fields":[{"key":"network.lan.ipaddr","label":"管理地址","type":"text","value":"%s","ph":"192.168.1.1"}]},' "$(uci_get network.lan.ipaddr)"
+	fi
+
+	if uci_get dhcp.lan >/dev/null 2>&1; then
+		v=$(uci_get dhcp.lan.ignore); v=${v:-0}
+		printf '{"id":"dhcp","label":"DHCP","icon":"dhcp2","fields":[{"key":"dhcp.lan.ignore","label":"关闭 DHCP 服务","type":"toggle","value":"%s"}]},' "$v"
+	fi
+
+	if uci_get network.wan >/dev/null 2>&1; then
+		v=$(uci_get network.wan.peerdns); v=${v:-1}
+		printf '{"id":"dns","label":"DNS","icon":"dns2","fields":['
+		printf '{"key":"network.wan.dns","label":"上游 DNS","type":"text","value":"%s","ph":"223.5.5.5 119.29.29.29"},' "$(uci_get network.wan.dns)"
+		printf '{"key":"network.wan.peerdns","label":"使用运营商 DNS","type":"toggle","value":"%s"}]},' "$v"
+	fi
+
+	if uci_get system.ntp >/dev/null 2>&1; then
+		v=$(uci_get system.ntp.enabled); v=${v:-1}
+		printf '{"id":"ntp","label":"时间同步","icon":"ntp","fields":['
+		printf '{"key":"system.ntp.enabled","label":"启用 NTP","type":"toggle","value":"%s"},' "$v"
+		printf '{"key":"system.ntp.server","label":"NTP 服务器","type":"text","value":"%s","ph":"ntp.aliyun.com"}]},' "$(uci_get system.ntp.server)"
+	fi
+
+	if uci_get firewall.@defaults[0] >/dev/null 2>&1; then
+		printf '{"id":"fw","label":"防火墙","icon":"firewall2","fields":[{"key":"firewall.@defaults[0].input","label":"入站策略","type":"select","value":"%s","options":"ACCEPT,REJECT,DROP"}]},' "$(uci_get firewall.@defaults[0].input)"
+	fi
+
+	city=$(uci_get pocket2.weather.city); city=${city:-白城}
+	printf '{"id":"wx","label":"天气","icon":"weather2","fields":[{"key":"weather.city","label":"城市","type":"text","value":"%s","ph":"白城"}]},' "$city"
+
+	echo '{"id":"pw","label":"密码","icon":"key","fields":[{"key":"@passwd","label":"root 新密码","type":"password","value":"","ph":"至少 6 位"}]}'
+
+	echo ']}'
+}
+
+do_apply() {
+	local js key value
+	take_args
+	[ -n "$js" ] || { echo '{"code":0,"msg":"缺少参数"}'; return; }
+
+	json_load "$js"
+	json_get_var key key
+	json_get_var value value
+
+	if [ "$key" = "weather.city" ]; then
+		[ -n "$value" ] || { echo '{"code":0,"msg":"城市不能为空"}'; return; }
+
+		local enc res lat lon nm
+		enc=$(urlenc "$value")
+		res=$(wx_fetch "https://geocoding-api.open-meteo.com/v1/search?name=$enc&count=1&language=zh&format=json")
+
+		lat=$(echo "$res" | jsonfilter -e '@.results[0].latitude' 2>/dev/null)
+		lon=$(echo "$res" | jsonfilter -e '@.results[0].longitude' 2>/dev/null)
+		nm=$(echo "$res" | jsonfilter -e '@.results[0].name' 2>/dev/null)
+
+		[ -n "$lat" ] && [ -n "$lon" ] || { echo '{"code":0,"msg":"没查到这个城市"}'; return; }
+
+		uci -q set pocket2.weather.lat="$lat"
+		uci -q set pocket2.weather.lon="$lon"
+		uci -q set pocket2.weather.city="${nm:-$value}"
+		uci commit pocket2 2>/dev/null
+		rm -f "$WX_CACHE"
+		echo '{"code":1,"msg":""}'
+		return
+	fi
+
+	if [ "$key" = "@passwd" ]; then
+		if [ ${#value} -lt 6 ]; then
+			echo '{"code":0,"msg":"密码至少 6 位"}'
+			return
+		fi
+		printf 'root:%s\n' "$value" | chpasswd 2>/dev/null \
+			&& echo '{"code":1,"msg":""}' \
+			|| echo '{"code":0,"msg":"改密码失败"}'
+		return
+	fi
+
+	local allow=0 k
+	for k in $ALLOW_KEYS; do
+		[ "$k" = "$key" ] && allow=1 && break
+	done
+	if [ "$allow" != "1" ] || [ -z "$key" ]; then
+		echo '{"code":0,"msg":"该选项不允许修改"}'
+		return
+	fi
+
+	if [ -z "$value" ]; then
+		uci -q delete "$key" 2>/dev/null
+	else
+		uci -q set "$key=$value" 2>/dev/null
+	fi
+	uci commit "${key%%.*}" 2>/dev/null
+
+	# 按改的是哪个配置自动决定要重启什么，不信任前端传来的字符串
+	case "$key" in
+		wireless.*) /sbin/wifi reload >/dev/null 2>&1 ;;
+		network.wan.*|network.lan.*) /etc/init.d/network reload >/dev/null 2>&1 ;;
+		dhcp.*) /etc/init.d/dnsmasq reload >/dev/null 2>&1 ;;
+		system.ntp.*) /etc/init.d/sysntpd restart >/dev/null 2>&1 ;;
+		system.*) /etc/init.d/system reload >/dev/null 2>&1 ;;
+		firewall.*) /etc/init.d/firewall reload >/dev/null 2>&1 ;;
+	esac
+
+	echo '{"code":1,"msg":""}'
+}
+
+# ---------------------------------------------------------------- 宫格配置
+# 全部存在 uci pocket2.grid 里，用 list 记：
+#   hide  每项一个页面路径
+#   icon  "路径|图标名"
+#   extra "名称|路径|图标名"
+gw_list() { uci -q get "pocket2.grid.$1" 2>/dev/null; }
+
+# ---- 壁纸路径与当前值 ----
+WALL_DIR=/www/luci-static/pocket2/wall
+WEBROOT=/www/luci-static/pocket2
+WALL_CONF=/etc/pocket2.wall
+
+# 当前壁纸。文件优先，uci 兜底（老版本只写过 uci）。
+wall_now() {
+	local w
+	w=$(head -n 1 "$WALL_CONF" 2>/dev/null)
+	[ -n "$w" ] || w=$(uci -q get pocket2.wall.file)
+	[ -n "$w" ] || w=wallpaper.jpg
+	printf '%s' "$w"
+}
+
+# ---- 参数与存储 ----
+#
+# rpcd 调脚本时，参数到底在 $2、$3 还是 stdin，各版本不一样。
+# 之前只读 $3，结果所有带参方法拿到的都是空 —— 而所有不带参的方法都正常，
+# 于是表现成"能读不能写"：列表能看、换了存不住、传图失败。三路都试一次。
+# 关键：case 里调 do_xxx 时是不传参的，函数内的 $1/$2/$3 全是空的。
+# 所以参数必须在顶层存进全局，方法里去读它 —— 否则永远是"参数没到"。
+take_args() {
+	js="$P2ARGS"
+	[ -n "$js" ] || js="$3"
+	[ -n "$js" ] || js="$2"
+	if [ -z "$js" ]; then
+		IFS= read -r -t 1 js 2>/dev/null || true
+	fi
+	case "$js" in
+		\{*) ;;
+		*) js='' ;;
+	esac
+}
+
+# 用 jshn 取字段，不依赖 jsonfilter
+arg_get() {
+	local _v=''
+	[ -n "$js" ] || { printf ''; return; }
+	json_init >/dev/null 2>&1
+	json_load "$js" >/dev/null 2>&1
+	json_get_var _v "$1" >/dev/null 2>&1
+
+	# jshn 万一也不可用，退回正则抠一遍。先试带引号的字符串，再试裸数字
+	# （前端传的 hide 开关是数字 1/0，不带引号）。
+	if [ -z "$_v" ]; then
+		_v=$(printf '%s' "$js" | sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+	fi
+	if [ -z "$_v" ]; then
+		_v=$(printf '%s' "$js" | sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+	fi
+	printf '%s' "$_v"
+}
+
+# 直接存成文本文件，不走 uci。
+# uci 在 config 段不存在时的行为各固件不一，写失败还静默，不如自己管。
+STATE_HIDE=/etc/pocket2.hide
+STATE_ICON=/etc/pocket2.icon
+STATE_EXTRA=/etc/pocket2.extra
+
+# 往一个列表文件里加一行，先删掉同键的旧行。$1=文件 $2=键 $3=整行内容
+st_put() {
+	local f="$1" k="$2" line="$3" tmp="$1.tmp"
+	grep -vxF -- "$k" "$f" 2>/dev/null | grep -v "^$k|" 2>/dev/null > "$tmp"
+	printf '%s\n' "$line" >> "$tmp"
+	mv -f "$tmp" "$f"
+	chmod 644 "$f" 2>/dev/null
+}
+
+# 按第一段（或整行）删
+st_drop() {
+	local f="$1" k="$2" tmp="$1.tmp"
+	grep -vxF -- "$k" "$f" 2>/dev/null | grep -v "^$k|" 2>/dev/null > "$tmp"
+	mv -f "$tmp" "$f"
+	chmod 644 "$f" 2>/dev/null
+}
+
+do_cfg() {
+	local now h i e
+
+	now=$(wall_now)
+
+	# JSON 一律 sed + tr 拼，不用 heredoc（ash 下会多出空行）
+	h=''
+	if [ -s "$STATE_HIDE" ]; then
+		h=$(sed -e 's/^/"/' -e 's/$/"/' "$STATE_HIDE" | tr '\n' ',')
+		h=${h%,}
+	fi
+
+	i=''
+	if [ -s "$STATE_ICON" ]; then
+		i=$(sed -e 's/^/"/' -e 's/|/":"/' -e 's/$/"/' "$STATE_ICON" | tr '\n' ',')
+		i=${i%,}
+	fi
+
+	e=''
+	if [ -s "$STATE_EXTRA" ]; then
+		e=$(sed -e 's/^/{"t":"/' -e 's/|/","p":"/' -e 's/|/","i":"/' -e 's/$/"}/' "$STATE_EXTRA" | tr '\n' ',')
+		e=${e%,}
+	fi
+
+	echo '{"wall":"'"$now"'","hide":['"$h"'],"icon":{'"$i"'},"extra":['"$e"']}'
+}
+
+do_seticon() {
+	local p i
+	take_args
+	p=$(arg_get p)
+	i=$(arg_get i)
+	[ -n "$p" ] && [ -n "$i" ] || { echo '{"ok":0,"msg":"参数没到"}'; return; }
+
+	st_put "$STATE_ICON" "$p" "$p|$i"
+	echo '{"ok":1}'
+}
+
+do_hide() {
+	local p v
+	take_args
+	p=$(arg_get p)
+	v=$(arg_get v)
+	[ -n "$p" ] || { echo '{"ok":0,"msg":"参数没到"}'; return; }
+
+	if [ "$v" = "1" ]; then
+		st_put "$STATE_HIDE" "$p" "$p"
+	else
+		st_drop "$STATE_HIDE" "$p"
+	fi
+	echo '{"ok":1}'
+}
+
+do_addextra() {
+	local t p i
+	take_args
+	t=$(arg_get t)
+	p=$(arg_get p)
+	i=$(arg_get i)
+	[ -n "$p" ] || { echo '{"ok":0,"msg":"参数没到"}'; return; }
+	[ -n "$t" ] || t=$p
+	[ -n "$i" ] || i=star
+
+	st_put "$STATE_EXTRA" "$p" "$t|$p|$i"
+	echo '{"ok":1}'
+}
+
+do_delextra() {
+	local p
+	take_args
+	p=$(arg_get p)
+	[ -n "$p" ] || { echo '{"ok":0,"msg":"参数没到"}'; return; }
+
+	st_drop "$STATE_EXTRA" "$p"
+	echo '{"ok":1}'
+}
+
+do_walls() {
+	local now
+	now=$(wall_now)
+
+	# 先写死这几张。之前那版扫目录拼数组，管道里混进一个空行整包就解析失败，
+	# 前端只会看到 -32700，根本看不出是哪一步。等这条链路稳定了再放开目录扫描。
+	# 1.97 加了 松林夜雾 / 湖月 / 极光 三张，都在 wall/ 里，720x1280、70K 上下。
+	echo '{"now":"'"$now"'","list":[["wallpaper.jpg","默认 夜空"],["night-ridge.jpg","星岭"],["cloud-moon.jpg","云月"],["deep-space.jpg","深空"],["pine-mist.jpg","松林夜雾"],["lake-moon.jpg","湖月"],["aurora.jpg","极光"]]}'
+}
+
+do_commitall() {
+	# 前端点「保存并应用」时，先让 LuCI 把表单写进 uci（那是 pending 的），
+	# 再到这里 commit 并重载受影响的服务。
+	LOG=/tmp/p2.commit.log
+	{
+		echo "--- $(date '+%F %T')"
+		if uci -q commit; then echo "commit ok"; else echo "commit FAIL"; fi
+		if [ -x /sbin/reload_config ]; then
+			if /sbin/reload_config; then echo "reload_config ok"; else echo "reload_config FAIL"; fi
+		else
+			echo "no /sbin/reload_config"
+			ubus call network reload >/dev/null 2>&1 && echo "network reload ok"
+		fi
+	} >> "$LOG" 2>&1
+
+	echo '{"ok":1}'
+}
+
+do_settheme() {
+	local t base
+	take_args
+	t=$(arg_get t)
+	case "$t" in
+		official|argon) base=/luci-static/argon ;;
+		pocket2)  base=/luci-static/pocket2 ;;
+		*) echo '{"ok":0,"msg":"主题名不认识：'"$t"'"}'; return ;;
+	esac
+
+	# Argon 没装的话切过去就是白板，直接拒绝
+	if [ ! -d /www/luci-static/argon ]; then
+		echo '{"ok":0,"msg":"这固件没装 luci-theme-argon"}'
+		return
+	fi
+
+	uci -q set luci.main.mediaurlbase="$base" || { echo '{"ok":0,"msg":"uci 写入失败"}'; return; }
+	uci -q commit luci 2>/dev/null
+	rm -rf /tmp/luci-indexcache* /tmp/luci-ccache /tmp/luci-modulecache 2>/dev/null
+	echo '{"ok":1,"theme":"'"$base"'"}'
+}
+
+do_setwall() {
+	local f
+	take_args
+	f=$(arg_get f)
+	[ -n "$f" ] || { echo '{"ok":0,"msg":"参数没到","ver":"1.201"}'; return; }
+
+	case "$f" in
+		*/*|..*) echo '{"ok":0,"msg":"文件名不合法","ver":"1.201"}'; return ;;
+	esac
+	if [ "$f" != "wallpaper.jpg" ] && [ ! -f "$WALL_DIR/$f" ]; then
+		echo '{"ok":0,"msg":"文件不存在","ver":"1.201"}'; return
+	fi
+
+	# 先落文件，这个一定成功；uci 再写一遍给 LuCI 自己看
+	printf '%s\n' "$f" > "$WALL_CONF" 2>/dev/null
+	uci -q set pocket2.wall=wall
+	uci -q set "pocket2.wall.file=$f"
+	uci -q commit pocket2 2>/dev/null
+
+	# 登录页没 session 也没 JS 兜底可用，最稳的办法是把选中的图直接盖到
+	# wallpaper.jpg 上 —— CSS 里写的就是 url(wallpaper.jpg)，这个文件一定读得到。
+	# 原来的默认图先存一份 wallpaper-orig.jpg，选回「默认 夜空」时还原。
+	if [ "$f" = "wallpaper.jpg" ]; then
+		if [ -f "$WEBROOT/wallpaper-orig.jpg" ]; then
+			cp -f "$WEBROOT/wallpaper-orig.jpg" "$WEBROOT/wallpaper.jpg" 2>/dev/null
+		fi
+	else
+		if [ ! -f "$WEBROOT/wallpaper-orig.jpg" ]; then
+			cp -f "$WEBROOT/wallpaper.jpg" "$WEBROOT/wallpaper-orig.jpg" 2>/dev/null
+		fi
+		cp -f "$WALL_DIR/$f" "$WEBROOT/wallpaper.jpg" 2>/dev/null
+	fi
+	chmod 644 "$WEBROOT/wallpaper.jpg" "$WEBROOT/wallpaper-orig.jpg" 2>/dev/null
+
+	# 顺手留一份给登录页的 JS 兜底，不用也没关系
+	printf '{"f":"%s"}\n' "$f" > "$WEBROOT/wall-now.json" 2>/dev/null
+	chmod 644 "$WEBROOT/wall-now.json" 2>/dev/null
+
+	echo '{"ok":1,"ver":"1.201"}'
+}
+
+
+# ---------------------------------------------------------------- 上传
+# 图在前端用 canvas 压过，壁纸 720x1280、图标 128x128，base64 走 ubus 参数。
+# 不压的话一张手机原图能把 ubus 消息撑爆。
+# base64 解码。优先用 ucode —— LuCI 一定带它，b64dec 是原生的。
+# busybox 的 base64 -d 在裁剪过的固件上可能根本没有，或者对无换行的长输入直接失败，
+# 表现就是"字节都收到了，文件却是空的"。
+do_upload() {
+	local kind name data dir part last tmp
+
+	take_args
+	kind=$(arg_get kind)
+	name=$(arg_get name)
+	data=$(arg_get data)
+	part=$(arg_get part)
+	last=$(arg_get last)
+
+	[ -n "$name" ] && [ -n "$data" ] || { echo '{"ok":0,"msg":"参数不全"}'; return; }
+
+	# 不带分段参数时按整包处理，兼容旧前端
+	[ -n "$part" ] || part=0
+	[ -n "$last" ] || last=1
+
+	case "$name" in
+		*/*|*..*|"") echo '{"ok":0,"msg":"名字不合法"}'; return ;;
+	esac
+
+	case "$kind" in
+		wall) dir="$WALL_DIR" ;;
+		icon) dir=/www/luci-static/pocket2/icons ;;
+		*) echo '{"ok":0,"msg":"类型不合法"}'; return ;;
+	esac
+
+	mkdir -p "$dir" 2>/dev/null
+	tmp="$dir/$name.part"
+
+	# 整包一次发过来时 ubus 的请求体会超限，rpcd 直接解析失败。
+	# 前端切成 60KB 一段，这里按段追加，最后一段才落成正式文件。
+	# 每段都必须让文件真的变长，不然前面几段静默丢了也发现不了
+	if [ "$part" = "0" ]; then
+		rm -f "$tmp"
+		: > "$tmp"
+	fi
+	before=$(wc -c < "$tmp" 2>/dev/null || echo 0)
+
+	# 先落成文件，解码都从文件读。
+	# 关键：ucode 用 fs.writefile 直接写，不能走 stdout ——
+	# JPEG 里全是 0x00，stdout.write 遇到就截断了，
+	# 表现就是"收到 16000 字符，解出来却是空的"。
+	EB=/tmp/p2-up.b64
+	OB=/tmp/p2-up.bin
+	ST=/tmp/p2-up.st
+	printf '%s' "$data" > "$EB"
+	rm -f "$OB" "$ST"
+
+	ucode -e 'let s = trim(fs.readfile("/tmp/p2-up.b64") ?? ""); let st = "no"; try { let b = b64dec(s); if (b) { fs.writefile("/tmp/p2-up.bin", b); st = "ok:" + length(b); } else { st = "null"; } } catch (e) { st = "err"; } fs.writefile("/tmp/p2-up.st", st);' 2>/dev/null
+
+	# 这台机器没有 base64 也没有 openssl，第二层用 awk 自己解
+	if [ ! -s "$OB" ]; then
+		LC_ALL=C awk 'BEGIN { A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; for (i = 1; i <= 64; i++) V[substr(A, i, 1)] = i - 1 } { line = $0; gsub(/[^A-Za-z0-9+\/=]/, "", line); n = length(line); for (i = 1; i <= n; i += 4) { c1 = V[substr(line,i,1)] + 0; c2 = V[substr(line,i+1,1)] + 0; c3 = V[substr(line,i+2,1)] + 0; c4 = V[substr(line,i+3,1)] + 0; printf("%c", c1*4 + int(c2/16)); if (substr(line,i+2,1) != "=" && substr(line,i+2,1) != "") printf("%c", (c2%16)*16 + int(c3/4)); if (substr(line,i+3,1) != "=" && substr(line,i+3,1) != "") printf("%c", (c3%4)*64 + c4) } }' "$EB" > "$OB" 2>/dev/null
+	fi
+
+	if [ ! -s "$OB" ]; then
+		base64 -d < "$EB" > "$OB" 2>/dev/null
+	fi
+
+	if [ -s "$OB" ]; then
+		cat "$OB" >> "$tmp"
+	fi
+
+	after=$(wc -c < "$tmp" 2>/dev/null || echo 0)
+
+	if [ -f "$ST" ]; then DBG=$(head -c 32 "$ST"); else DBG="无"; fi
+	rm -f "$EB" "$OB" "$ST"
+
+	if [ "$after" -le "$before" ]; then
+		rm -f "$tmp"
+		echo '{"ok":0,"msg":"第 '"$part"' 段解不出（len='"${#data}"' 状态='"$DBG"'）"}'
+		return
+	fi
+
+	if [ "$last" != "1" ]; then
+		echo '{"ok":1,"part":1}'
+		return
+	fi
+
+	if [ -s "$tmp" ]; then
+		mv -f "$tmp" "$dir/$name"
+		chmod 644 "$dir/$name" 2>/dev/null
+		echo '{"ok":1,"file":"'"$name"'"}'
+	else
+		rm -f "$tmp"
+		echo '{"ok":0,"msg":"写文件失败"}'
+	fi
+}
+
+# ---- 分发 ----
+#
+# 各版本 rpcd 传参方式不完全一样：
+#   A) $1=call $2=方法名 $3=参数 JSON
+#   B) $1=方法名 $2=参数 JSON
+# 以前只认 A，遇到 B 时方法名整个落空，所有调用都掉进兜底返回 {}，
+# 前端只能显示"后端没给原因"。
+if [ "$1" = "list" ]; then
+	echo '{ "status": { }, "quick": { }, "apply": { }, "weather": { }, "cfg": { }, "seticon": { "p": "str", "i": "str" }, "hide": { "p": "str", "v": "int" }, "addextra": { "t": "str", "p": "str", "i": "str" }, "delextra": { "p": "str" }, "walls": { }, "setwall": { "f": "str" }, "settheme": { "t": "str" }, "commitall": { }, "upload": { "kind": "str", "name": "str", "data": "str", "part": "int", "last": "int" }, "ping": { }, "live": { }, "rc": { "act": "str" } }'
+	exit 0
+fi
+
+if [ "$1" = "call" ]; then
+	P2M="$2"
+	P2ARGS="$3"
+else
+	P2M="$1"
+	P2ARGS="$2"
+fi
+
+case "$P2M" in
+	status) do_status ;;
+	live) do_live ;;
+	rc) do_rc ;;
+	quick) do_quick ;;
+	apply) do_apply ;;
+	weather) do_weather ;;
+	cfg) do_cfg ;;
+	seticon) do_seticon ;;
+	hide) do_hide ;;
+	addextra) do_addextra ;;
+	delextra) do_delextra ;;
+	walls) do_walls ;;
+	setwall) do_setwall ;;
+	settheme) do_settheme ;;
+	commitall) do_commitall ;;
+	upload) do_upload ;;
+	ping) do_ping ;;
+	*) echo '{"ok":0,"msg":"未知方法 ['"$P2M"'] a1='"$1"' a2='"$2"'"}' ;;
+esac

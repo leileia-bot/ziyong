@@ -1,0 +1,60 @@
+{
+	"luci-theme-pocket2": {
+		"description": "Pocket 2: 首页数据与快捷设置",
+		"read": {
+			"ubus": {
+				"luci.pocket2": [
+					"status",
+					"quick",
+					"apply",
+					"weather",
+					"cfg",
+					"seticon",
+					"hide",
+					"addextra",
+					"delextra",
+					"walls",
+					"setwall",
+					"settheme",
+					"commitall",
+					"upload",
+					"live",
+					"ping"
+				]
+			},
+			"uci": [
+				"luci",
+				"system",
+				"network",
+				"wireless",
+				"dhcp",
+				"firewall",
+				"pocket2"
+			]
+		},
+		"write": {
+			"uci": [
+				"luci",
+				"system",
+				"network",
+				"wireless",
+				"dhcp",
+				"firewall",
+				"pocket2"
+			],
+			"ubus": {
+				"luci.pocket2": [
+					"seticon",
+					"hide",
+					"addextra",
+					"delextra",
+					"setwall",
+					"settheme",
+					"commitall",
+					"upload",
+					"rc"
+				]
+			}
+		}
+	}
+}

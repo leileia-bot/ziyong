@@ -1,0 +1,55 @@
+{#
+ Pocket 2 —— 收尾：tab（桌面不输出）、宫格面板、小面板、脚本。
+-#}
+{% if (blank_page): %}
+</main>
+{% else %}
+</main>
+{% if (!is_desk): %}
+<nav class="p2-tabs" id="p2-tabs" aria-label="{{ entityencode(_('Main navigation'), true) }}" hidden></nav>
+{% endif %}
+{% endif %}
+{% if (ctx.authsession && !blank_page): %}
+<div class="p2-sheet" id="p2-sheet" role="dialog" aria-modal="true" aria-label="全部功能" hidden>
+	<div class="p2-sheet-head">
+		<h2>全部功能</h2>
+		<button type="button" class="p2-ico" id="p2-sheet-close" aria-label="{{ entityencode(_('Close'), true) }}">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+		</button>
+	</div>
+	<div class="p2-search">
+		<input id="p2-search" type="search" autocomplete="off" placeholder="{{ entityencode(_('Search'), true) }}">
+	</div>
+	<div class="p2-sheet-body" id="p2-sheet-body"></div>
+	<div class="p2-sheet-foot">
+		<a class="p2-logout" href="{{ entityencode(dispatcher.build_url('admin/logout'), true) }}">
+			<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17l5-5-5-5"/><path d="M20 12H9"/><path d="M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/></svg>
+			{{ entityencode(_('Log out'), true) }}
+		</a>
+	</div>
+</div>
+
+<div class="p2-pop" id="p2-pop" role="dialog" aria-modal="true" hidden>
+	<div class="p2-pop-mask" id="p2-pop-mask"></div>
+	<div class="p2-pop-card">
+		<div class="p2-grab" aria-hidden="true"></div>
+		<div class="p2-pop-head">
+			<span class="ic" id="p2-pop-ico" aria-hidden="true"></span>
+			<strong id="p2-pop-title"></strong>
+			<button type="button" class="p2-ico" id="p2-pop-close" aria-label="{{ entityencode(_('Close'), true) }}">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+			</button>
+		</div>
+		<div class="p2-pop-body" id="p2-pop-body"></div>
+		<div class="p2-pop-foot">
+			<button type="button" id="p2-pop-save">{{ entityencode(_('Save'), true) }}</button>
+		</div>
+		<p class="p2-note" id="p2-note"></p>
+	</div>
+</div>
+<script src="/luci-static/pocket2/app.js?v=1.201" defer></script>
+<script src="/luci-static/pocket2/fold.js?v=1.201" defer></script>
+
+{% endif %}
+</body>
+</html>

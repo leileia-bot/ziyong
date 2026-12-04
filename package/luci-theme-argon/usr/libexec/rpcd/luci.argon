@@ -1,0 +1,419 @@
+#!/bin/sh
+#
+# luci.argon — Argon Aurora 主题的 rpcd 后端
+#
+# dashboard 分支刻意不使用 jshn 拼装：全部字段先取到位置变量，最后一次性
+# printf 出完整 JSON。这样任何一个 /proc 字段或 ubus 调用失败，都只会退化成
+# 默认值，不会生成半截的非法 JSON（前端解析失败时会显示成"数据全 0"）。
+#
+
+[ -r /lib/functions.sh ] && . /lib/functions.sh
+
+readonly bg_path="/www/luci-static/argon/background"
+readonly tmp_path="/tmp/argon_background.tmp"
+
+traffic_file="/tmp/argon-traffic.dat"
+rate_file="/tmp/argon-rate.dat"
+
+valid_filename() {
+	case "$1" in
+		""|"."|".."|*/*|*\\*) return 1 ;;
+	esac
+	return 0
+}
+
+result() {
+	printf '{ "result": %s }\n' "$1"
+}
+
+# JSON 字符串（含引号）；去掉换行与制表符，转义反斜杠和双引号
+jstr() {
+	printf '"%s"' "$(printf '%s' "$1" | tr -d '\r\n' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\t' ' ')"
+}
+
+# 只放行整数，其它一律 0，保证输出是合法 JSON 数字
+jnum() {
+	case "$1" in
+		''|'-'|*[!0-9-]*) printf '0' ;;
+		*) printf '%s' "$1" ;;
+	esac
+}
+
+# 网口累计字节：$1 网口名 → "rx tx"
+dev_bytes() {
+	[ -n "$1" ] || { printf '0 0'; return; }
+	awk -v dev="$1" '$1 == dev":" { print $2 + 0, $10 + 0; found = 1; exit } END { if (!found) print 0, 0 }' /proc/net/dev 2>/dev/null
+}
+
+dashboard() {
+	local up_raw up cpus loadavg model hostname dist ver rev
+	local mem_total mem_avail mem_used mem_pct temp temp_wifi tz_pick tz_type tz_raw
+	local wan rx tx now prev_ts prev_rx prev_tx rx_rate tx_rate
+	local name dev_list sep carrier speed ports_json role
+	local exp mac ip host cliid dev_sep devices_json
+	local arch target kernel
+	local mem_buffered mem_cached swap_total swap_free swap_used
+	local temp_wifi2 temp_wifi5 wifi_seen
+	local w_st w_ip w_gw w_dns w_proto w_up w_uptime
+	local storage_json
+	local wl_name wireless _macs samples
+
+	# ---- 运行时间 / CPU ----
+	up=0
+	if [ -r /proc/uptime ]; then
+		read -r up_raw _ < /proc/uptime 2>/dev/null
+		up=${up_raw%%.*}
+	fi
+	[ -n "$up" ] || up=0
+
+	cpus=0
+	[ -r /proc/cpuinfo ] && cpus=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+	case "$cpus" in ''|0|*[!0-9]*) cpus=1 ;; esac
+
+	loadavg=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
+	[ -n "$loadavg" ] || loadavg="0.00 0.00 0.00"
+
+	# ---- 机型 / 主机名 / 发行版 ----
+	model=""
+	hostname=""
+	if command -v ubus >/dev/null 2>&1; then
+		local board
+		board=$(ubus call system board 2>/dev/null)
+		if [ -n "$board" ]; then
+			model=$(printf '%s' "$board" | jsonfilter -e '@.model' 2>/dev/null)
+			hostname=$(printf '%s' "$board" | jsonfilter -e '@.hostname' 2>/dev/null)
+		fi
+	fi
+	[ -n "$hostname" ] || hostname=$(cat /proc/sys/kernel/hostname 2>/dev/null)
+
+	dist="OpenWrt"; ver=""; rev=""
+	if [ -r /etc/openwrt_release ]; then
+		. /etc/openwrt_release
+		dist=${DISTRIB_ID:-OpenWrt}
+		ver=${DISTRIB_RELEASE:-}
+		rev=${DISTRIB_REVISION:-}
+		target=${DISTRIB_TARGET:-}
+	fi
+
+	arch=$(uname -m 2>/dev/null)
+	kernel=$(uname -r 2>/dev/null)
+	[ -n "$arch" ] || arch="unknown"
+	[ -n "$kernel" ] || kernel="unknown"
+	[ -n "$target" ] || target="" 
+
+	# ---- 内存 ----
+	mem_total=0
+	mem_avail=0
+	mem_buffered=0
+	mem_cached=0
+	swap_total=0
+	swap_free=0
+	if [ -r /proc/meminfo ]; then
+		while read -r name val _rest; do
+			case "$name" in
+				MemTotal:) mem_total=$val ;;
+				MemAvailable:) mem_avail=$val ;;
+				Buffers:) mem_buffered=$val ;;
+				Cached:) mem_cached=$val ;;
+				SwapTotal:) swap_total=$val ;;
+				SwapFree:) swap_free=$val ;;
+			esac
+		done < /proc/meminfo
+	fi
+	swap_used=$((swap_total - swap_free))
+	[ "$swap_used" -ge 0 ] 2>/dev/null || swap_used=0
+	[ "$mem_total" -gt 0 ] 2>/dev/null || mem_total=0
+	[ "$mem_avail" -gt 0 ] 2>/dev/null || mem_avail=0
+	if [ "$mem_avail" -eq 0 ] && [ "$mem_total" -gt 0 ]; then
+		mem_avail=$((mem_total / 2))
+	fi
+	mem_used=$((mem_total - mem_avail))
+	[ "$mem_used" -ge 0 ] 2>/dev/null || mem_used=0
+	mem_pct=0
+	[ "$mem_total" -gt 0 ] && mem_pct=$((mem_used * 100 / mem_total))
+
+	# ---- 温度：CPU 与无线各取一个 thermal zone ----
+	temp=0
+	temp_wifi=0
+	temp_wifi2=0
+	temp_wifi5=0
+	wifi_seen=0
+	for tz_pick in /sys/class/thermal/thermal_zone*; do
+		[ -r "$tz_pick/temp" ] || continue
+		tz_type=$(cat "$tz_pick/type" 2>/dev/null)
+		tz_raw=$(cat "$tz_pick/temp" 2>/dev/null)
+		case "$tz_raw" in ''|*[!0-9-]*) continue ;; esac
+		[ "$tz_raw" -ge 1000 ] 2>/dev/null && tz_raw=$((tz_raw / 1000))
+		case "$tz_type" in
+			*wifi*|*WiFi*|*wlan*|*WLAN*|*radio*|*phy*)
+				[ "$temp_wifi" -eq 0 ] && temp_wifi=$tz_raw
+				wifi_seen=$((wifi_seen + 1))
+				if [ "$wifi_seen" -eq 1 ] && [ "$temp_wifi2" -eq 0 ]; then
+					temp_wifi2=$tz_raw
+				elif [ "$wifi_seen" -eq 2 ] && [ "$temp_wifi5" -eq 0 ]; then
+					temp_wifi5=$tz_raw
+				fi
+				;;
+			*cpu*|*CPU*|*soc*|*SoC*|*tsens*)
+				[ "$temp" -eq 0 ] && temp=$tz_raw
+				;;
+			*)
+				[ "$temp" -eq 0 ] && temp=$tz_raw
+				;;
+		esac
+	done
+
+	# ---- WAN 口与速率 ----
+	wan=""
+	if command -v ubus >/dev/null 2>&1; then
+		wan=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	fi
+	[ -n "$wan" ] || wan=$(uci -q get network.wan.device 2>/dev/null)
+	[ -n "$wan" ] || wan=$(ip -4 route 2>/dev/null | awk '/^default/ { print $5; exit }')
+
+	set -- $(dev_bytes "$wan")
+	rx=${1:-0}
+	tx=${2:-0}
+
+	now=$(date +%s 2>/dev/null)
+	[ -n "$now" ] || now=0
+
+	prev_ts=0
+	prev_rx=$rx
+	prev_tx=$tx
+	if [ -r "$rate_file" ]; then
+		read -r prev_ts prev_rx prev_tx < "$rate_file" 2>/dev/null
+	fi
+	case "$prev_ts" in ''|*[!0-9]*) prev_ts=0 ;; esac
+	case "$prev_rx" in ''|*[!0-9]*) prev_rx=$rx ;; esac
+	case "$prev_tx" in ''|*[!0-9]*) prev_tx=$tx ;; esac
+	[ "$now" -gt 0 ] && printf '%s %s %s\n' "$now" "$rx" "$tx" > "$rate_file" 2>/dev/null
+
+	rx_rate=0
+	tx_rate=0
+	if [ "$now" -gt "$prev_ts" ] 2>/dev/null; then
+		[ "$rx" -ge "$prev_rx" ] 2>/dev/null && rx_rate=$(( (rx - prev_rx) / (now - prev_ts) ))
+		[ "$tx" -ge "$prev_tx" ] 2>/dev/null && tx_rate=$(( (tx - prev_tx) / (now - prev_ts) ))
+	fi
+
+	# ---- 流量采样（1 分钟一条，最多 1440 条）----
+	if [ "$now" -gt 0 ]; then
+		local last_ts
+		last_ts=0
+		[ -r "$traffic_file" ] && last_ts=$(tail -n 1 "$traffic_file" 2>/dev/null | awk '{ print $1 + 0 }')
+		case "$last_ts" in ''|*[!0-9]*) last_ts=0 ;; esac
+		if [ $((now - last_ts)) -ge 55 ]; then
+			printf '%s %s %s\n' "$now" "$rx" "$tx" >> "$traffic_file" 2>/dev/null
+			local lines
+			lines=$(wc -l < "$traffic_file" 2>/dev/null | tr -d ' ')
+			case "$lines" in ''|*[!0-9]*) lines=0 ;; esac
+			if [ "$lines" -gt 1440 ]; then
+				tail -n 1440 "$traffic_file" > "$traffic_file.tmp" 2>/dev/null && mv -f "$traffic_file.tmp" "$traffic_file" 2>/dev/null
+			fi
+		fi
+	fi
+
+	# ---- 存储（纯 awk 生成，不依赖 sort/cut/paste）----
+	storage_json=""
+	if command -v df >/dev/null 2>&1; then
+		storage_json=$(df -k 2>/dev/null | awk '
+			NR == 1 { next }
+			{
+				fs = $1; size = $2 + 0; used = $3 + 0; avail = $4 + 0; mnt = $6;
+				if (size <= 0) next;
+				if (mnt == "/rom" || mnt == "/overlay" || mnt == "/dev" || mnt == "/dev/shm") next;
+				if (fs ~ /^(devtmpfs|udev|none)$/) next;
+				kind = "disk";
+				if (mnt == "/") kind = "root";
+				else if (mnt == "/tmp" || fs == "tmpfs" || mnt ~ /^\/tmp/) kind = "tmp";
+				if (kind == "tmp" && size < 1024) next;
+				label = mnt;
+				gsub(/"/, "", label);
+				pct = size > 0 ? int(used * 100 / size) : 0;
+				n++;
+				line[n] = sprintf("{\"label\":\"%s\",\"device\":\"%s\",\"mount\":\"%s\",\"size\":%d,\"used\":%d,\"avail\":%d,\"pct\":%d,\"kind\":\"%s\"}", label, fs, mnt, size, used, avail, pct, kind);
+				ord[n] = (kind == "root") ? 0 : (kind == "tmp" ? 1 : 2);
+			}
+			END {
+				for (i = 1; i <= n; i++)
+					for (j = i + 1; j <= n; j++)
+						if (ord[j] < ord[i]) {
+							t = ord[i]; ord[i] = ord[j]; ord[j] = t;
+							t = line[i]; line[i] = line[j]; line[j] = t;
+						}
+				for (i = 1; i <= n; i++) printf "%s%s", (i > 1 ? "," : ""), line[i];
+			}')
+	fi
+
+	# ---- WAN 连接信息 ----
+	w_ip=""
+	w_gw=""
+	w_dns=""
+	w_proto=""
+	w_up=0
+	w_uptime=0
+	if command -v ubus >/dev/null 2>&1; then
+		w_st=$(ubus call network.interface.wan status 2>/dev/null)
+		if [ -n "$w_st" ]; then
+			case "$(printf '%s' "$w_st" | jsonfilter -e '@.up' 2>/dev/null)" in
+				true|1) w_up=1 ;;
+			esac
+			w_ip=$(printf '%s' "$w_st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+			w_gw=$(printf '%s' "$w_st" | jsonfilter -e '@.route[0].nexthop' 2>/dev/null)
+			w_dns=$(printf '%s' "$w_st" | jsonfilter -e '@["dns-server"][*]' 2>/dev/null |
+				head -n 2 | tr '\n' ' ' | sed 's/ *$//')
+			w_proto=$(printf '%s' "$w_st" | jsonfilter -e '@.proto' 2>/dev/null)
+			w_uptime=$(printf '%s' "$w_st" | jsonfilter -e '@.uptime' 2>/dev/null)
+		fi
+		if [ -z "$w_dns" ]; then
+			for _rf in /tmp/resolv.conf.d/resolv.conf.auto /tmp/resolv.conf.auto /etc/resolv.conf; do
+				[ -r "$_rf" ] || continue
+				w_dns=$(awk '/^nameserver/ { print $2 }' "$_rf" 2>/dev/null |
+					head -n 2 | tr '\n' ' ' | sed 's/ *$//')
+				[ -n "$w_dns" ] && break
+			done
+			unset _rf
+		fi
+	fi
+
+	# ---- 端口 ----
+	ports_json=""
+	sep=""
+	dev_list=$(ls /sys/class/net 2>/dev/null | grep -E '^lan[0-9]+$' | sort)
+	[ -n "$dev_list" ] || dev_list=$(ls /sys/class/net 2>/dev/null | grep -E '^eth[0-9]+$' | sort)
+	[ -n "$dev_list" ] || dev_list=$(ls /sys/class/net 2>/dev/null | grep -Ev '^(lo|wlan[0-9]*|phy[0-9]*|br-|sit|gre|tun|tap|docker|veth|ifb|bond)' | sort)
+	# WAN 口也要出现在端口表里（放在最后）
+	dev_list=$(printf '%s ' $dev_list)
+	if [ -n "$wan" ]; then
+		case " $dev_list " in *" $wan "*) ;; *) dev_list="$dev_list $wan" ;; esac
+	fi
+	for name in $dev_list; do
+		role="lan"
+		[ "$name" = "$wan" ] && role="wan"
+		carrier=0
+		[ -r "/sys/class/net/$name/carrier" ] && carrier=$(cat "/sys/class/net/$name/carrier" 2>/dev/null)
+		case "$carrier" in 0|1) ;; *) carrier=0 ;; esac
+		speed=0
+		[ -r "/sys/class/net/$name/speed" ] && speed=$(cat "/sys/class/net/$name/speed" 2>/dev/null)
+		case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
+		ports_json="${ports_json}${sep}{\"name\":$(jstr "$name"),\"role\":$(jstr "$role"),\"link\":$(jnum "$carrier"),\"speed\":$(jnum "$speed")}"
+		sep=","
+	done
+
+	# ---- DHCP 租约 ----
+	devices_json=""
+	dev_sep=""
+	if [ -r /tmp/dhcp.leases ]; then
+		while read -r exp mac ip host cliid; do
+			[ -n "$ip" ] || continue
+			case "$ip" in 0.0.0.0) continue ;; esac
+			[ -n "$host" ] || host="unknown"
+			[ "$host" = "*" ] && host="unknown"
+			devices_json="${devices_json}${dev_sep}{\"mac\":$(jstr "$mac"),\"ip\":$(jstr "$ip"),\"host\":$(jstr "$host"),\"lease\":$(jnum "$exp")}"
+			dev_sep=","
+		done < /tmp/dhcp.leases
+	fi
+
+	# ---- 无线关联 ----
+	# 新固件的无线接口可能叫 phy0-ap0，没有 /sys/class/net/<if>/wireless 目录，
+	# 所以直接对每个接口试 iw；拿不到再退回网桥 fdb。
+	wireless=""
+	if command -v iw >/dev/null 2>&1; then
+		for wl_name in $(ls /sys/class/net 2>/dev/null); do
+			case "$wl_name" in
+				lo|br-*|lan*|eth*|wan*|wwan*|pppoe*|sit*|gre*|tun*|tap*|docker*|veth*|ifb*|bond*) continue ;;
+			esac
+			_macs=$(iw dev "$wl_name" station dump 2>/dev/null | awk '/^Station/ { print tolower($2) }')
+			[ -n "$_macs" ] && wireless="$wireless $(printf '%s' "$_macs" | tr '\n' ' ')"
+		done
+	fi
+
+	if [ -z "$(printf '%s' "$wireless" | tr -d ' ')" ] && command -v bridge >/dev/null 2>&1; then
+		wireless=$(bridge fdb show 2>/dev/null |
+			awk '$2 == "dev" && $3 ~ /^(wlan|phy|ra|mt)/ { print tolower($1) }' |
+			sort -u | tr '\n' ' ')
+	fi
+
+	# ---- 历史采样序列 ts:rx:tx,... ----
+	samples=""
+	[ -r "$traffic_file" ] && samples=$(awk '{ printf "%s%s:%s:%s", (NR > 1 ? "," : ""), $1, $2, $3 }' "$traffic_file" 2>/dev/null)
+
+	printf '{"uptime":%s,"cpus":%s,"loadavg":%s,"model":%s,"hostname":%s,"dist":%s,"revision":%s,"mem_total":%s,"mem_avail":%s,"mem_used":%s,"mem_pct":%s,"temp":%s,"temp_wifi":%s,"wan":%s,"wan_rx":%s,"wan_tx":%s,"wan_rx_rate":%s,"wan_tx_rate":%s,"arch":%s,"target":%s,"kernel":%s,"mem_buffered":%s,"mem_cached":%s,"swap_total":%s,"swap_used":%s,"temp_wifi2":%s,"temp_wifi5":%s,"wan_ip":%s,"wan_gw":%s,"wan_dns":%s,"wan_proto":%s,"wan_up":%s,"wan_uptime":%s,"storage":[%s],"ports":[%s],"devices":[%s],"wireless":%s,"traffic":%s}\n' \
+		"$(jnum "$up")" "$(jnum "$cpus")" "$(jstr "$loadavg")" "$(jstr "$model")" "$(jstr "$hostname")" \
+		"$(jstr "$dist $ver")" "$(jstr "$rev")" "$(jnum "$mem_total")" "$(jnum "$mem_avail")" \
+		"$(jnum "$mem_used")" "$(jnum "$mem_pct")" "$(jnum "$temp")" "$(jnum "$temp_wifi")" "$(jstr "$wan")" "$(jnum "$rx")" "$(jnum "$tx")" \
+		"$(jnum "$rx_rate")" "$(jnum "$tx_rate")" \
+		"$(jstr "$arch")" "$(jstr "$target")" "$(jstr "$kernel")" \
+		"$(jnum "$mem_buffered")" "$(jnum "$mem_cached")" "$(jnum "$swap_total")" "$(jnum "$swap_used")" \
+		"$(jnum "$temp_wifi2")" "$(jnum "$temp_wifi5")" \
+		"$(jstr "$w_ip")" "$(jstr "$w_gw")" "$(jstr "$w_dns")" "$(jstr "$w_proto")" "$(jnum "$w_up")" "$(jnum "$w_uptime")" \
+		"${storage_json}" "$ports_json" "$devices_json" "$(jstr "$wireless")" "$(jstr "$samples")"
+}
+
+case "$1" in
+"list")
+	printf '{"avail":{},"remove":{"filename":"filename"},"rename":{"newname":"filename"},"dashboard":{}}\n'
+	;;
+"call")
+	case "$2" in
+	"dashboard")
+		dashboard
+		exit 0
+		;;
+	"avail")
+		printf '{"avail":%s}\n' "$(df 2>/dev/null | awk '$NF == "/" { print $4 + 0 }')"
+		;;
+	"remove")
+		[ -r /usr/share/libubox/jshn.sh ] && . /usr/share/libubox/jshn.sh
+		read -r input
+		json_load "$input" || { result 255; exit 0; }
+		json_get_var filename "filename"
+		json_cleanup
+
+		if ! valid_filename "$filename"; then
+			result 255
+			exit 0
+		fi
+
+		if [ -d "$bg_path/$filename" ]; then
+			result 255
+		elif rm -f "$bg_path/$filename" 2>/dev/null; then
+			result 0
+		else
+			result 1
+		fi
+		;;
+	"rename")
+		[ -r /usr/share/libubox/jshn.sh ] && . /usr/share/libubox/jshn.sh
+		read -r input
+		json_load "$input" || { result 255; exit 0; }
+		json_get_var newname "newname"
+		json_cleanup
+
+		if ! valid_filename "$newname" || [ -L "$bg_path/$newname" ] ||
+			{ [ -e "$bg_path/$newname" ] && [ ! -f "$bg_path/$newname" ]; }; then
+			result 255
+			exit 0
+		fi
+		case "$(printf '%s' "$newname" | tr 'A-Z' 'a-z')" in
+			*.jpg|*.jpeg|*.png|*.gif|*.webp|*.mp4|*.webm) ;;
+			*) result 255; exit 0 ;;
+		esac
+
+		if [ -f "$tmp_path" ] && [ ! -L "$tmp_path" ] &&
+			mkdir -p "$bg_path" && chmod 0644 "$tmp_path" &&
+			mv -f "$tmp_path" "$bg_path/$newname" 2>/dev/null; then
+			result 0
+		else
+			result 1
+		fi
+		;;
+	*)
+		result 255
+		;;
+	esac
+	;;
+*)
+	result 255
+	;;
+esac

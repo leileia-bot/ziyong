@@ -1,0 +1,97 @@
+{#
+ Pocket 2 —— 登录页。壁纸打底，中间一张卡片。
+-#}
+{%
+	const P2M = '/luci-static/pocket2';
+	const lang = entityencode(dispatcher.lang ?? 'en', true);
+	const ok = ctx.authsession;
+	// 登录页上下文里 ctx.hostname 常常是空的，回落到系统配置里的主机名。
+	// uci 在某些环境可能没注入，包一层 try，取不到就用 ctx 的值。
+	let host = ctx.hostname ?? 'LuCI';
+
+	// 当前壁纸。登录页没有 JS，只能服务端渲染，不然换完壁纸登录页还是旧的。
+	// 先问 uci，读不到再落到 /etc/pocket2.wall（setwall 两条都写）。
+	const p2wall = (() => {
+		try { const w = uci.get('pocket2', 'wall', 'file'); if (w) return w; } catch (e) { }
+		try {
+			const fh = fs.open('/etc/pocket2.wall', 'r');
+			if (fh) {
+				const t = trim(fh.read('all') ?? '');
+				fh.close();
+				if (t) return t;
+			}
+		} catch (e) { }
+		return 'wallpaper.jpg';
+	})();
+
+	const p2wurl = (p2wall == 'wallpaper.jpg')
+		? P2M + '/wallpaper.jpg'
+		: P2M + '/wall/' + p2wall;
+	try {
+		let h = uci.get('system', '@system[0]', 'hostname');
+		if (h) host = h;
+	} catch (e) { }
+-%}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0816">
+<title>{{ entityencode(_('Log in'), true) }} · LuCI</title>
+<link rel="stylesheet" href="/luci-static/pocket2/pocket.css?v=1.201">
+<style>.p2-wall{background-image:url("{{ p2wurl }}")}</style>
+</head>
+<body class="p2-body p2-anon">
+<div class="p2-wall" aria-hidden="true"></div>
+
+<main class="p2-login">
+	<div class="p2-login-brand">
+		<svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#lg)"/><path d="M9.5 11.5 16 21.5l6.5-10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="lg" x1="0" y1="0" x2="32" y2="32"><stop offset="0" stop-color="#8b6cff"/><stop offset="1" stop-color="#4ea8ff"/></linearGradient></defs></svg>
+		<div>
+			<strong>{{ entityencode(host, true) }}</strong>
+			<span>{{ entityencode(_('Log in'), true) }}</span>
+		</div>
+	</div>
+
+	<form class="p2-login-card" method="post" action="{{ entityencode(dispatcher.build_url('admin'), true) }}">
+		<label class="p2-login-field">
+			<span>{{ entityencode(_('Username'), true) }}</span>
+			<input type="text" name="luci_username" value="{{ entityencode(ctx.username ?? '', true) }}" autocomplete="username" autocapitalize="none" spellcheck="false">
+		</label>
+		<label class="p2-login-field">
+			<span>{{ entityencode(_('Password'), true) }}</span>
+			<input type="password" name="luci_password" autocomplete="current-password">
+		</label>
+{% if (ctx.error): %}
+		<p class="p2-login-err">{{ entityencode(_('Invalid username and/or password!'), true) }}</p>
+{% endif %}
+		<button type="submit" class="p2-login-btn">{{ entityencode(_('Log in'), true) }}</button>
+	</form>
+</main>
+
+<script>
+/* 登录页换壁纸：模板那边读配置不一定成功，这里再兜一次。
+   静态文件必须 644，否则 uhttpd 直接 403 —— 前面栽过。
+   加时间戳是因为浏览器对 json 会强缓存，不加就永远看到第一张。 */
+(function () {
+	var w = document.querySelector('.p2-wall');
+	if (!w || !window.fetch) return;
+
+	fetch('/luci-static/pocket2/wall-now.json?_=' + new Date().getTime(), { cache: 'no-store' })
+		.then(function (r) { return r.ok ? r.json() : null; })
+		.then(function (d) {
+			if (!d || !d.f) return;
+			var u = (d.f === 'wallpaper.jpg')
+				? '/luci-static/pocket2/wallpaper.jpg'
+				: '/luci-static/pocket2/wall/' + d.f;
+			var img = new Image();
+			img.onload = function () { w.style.backgroundImage = 'url("' + u + '")'; };
+			img.src = u;
+		})
+		.catch(function () { });
+})();
+</script>
+</body>
+</html>

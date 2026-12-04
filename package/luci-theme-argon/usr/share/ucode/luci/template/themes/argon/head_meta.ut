@@ -1,0 +1,40 @@
+{%
+	import { get_branding } from 'luci.argon-branding';
+	const branding = get_branding();
+%}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ hostname }}{{ node?.title ? ` - ${striptags(node.title)}` : '' }} - LuCI</title>
+
+<!-- SEO and Description -->
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin">
+
+<!-- Mobile and PWA -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ hostname }} - LuCI">
+
+<!-- Theme and Colors -->
+{% if (mode == 'normal'): %}
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#0a0f1a">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0f1a">
+{% else %}
+<meta name="theme-color" content="#0a0f1a">
+{% endif %}
+
+<!-- Icons and Manifest -->
+{% if (branding.favicon): %}
+<link rel="icon" type="image/png" href="/luci-static/argon/branding/{{ branding.favicon }}">
+<link rel="apple-touch-icon" href="/luci-static/argon/branding/{{ branding.favicon }}">
+{% if (branding.manifest): %}
+<link rel="manifest" href="/luci-static/argon/branding/{{ branding.manifest }}">
+{% endif %}
+{% else %}
+<link rel="icon" type="image/x-icon" href="/luci-static/argon/favicon.ico">
+<link rel="icon" type="image/png" sizes="16x16" href="/luci-static/argon/icon/favicon-16x16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/luci-static/argon/icon/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/luci-static/argon/icon/android-icon-192x192.png">
+<link rel="apple-touch-icon" sizes="144x144" href="/luci-static/argon/icon/apple-icon-144x144.png">
+<link rel="manifest" href="/luci-static/argon/icon/manifest.json">
+{% endif %}

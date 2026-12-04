@@ -1,0 +1,43 @@
+#!/bin/sh
+# Argon Aurora — WAN 流量滚动采样（每 60 秒一次，最多保留 24 小时）
+# 数据落在 /tmp，重启后重新采集；仅用于首页看板的趋势曲线。
+
+traffic_file="/tmp/argon-traffic.dat"
+max_lines=1440
+
+resolve_wan() {
+	local dev
+	dev=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	[ -n "$dev" ] || dev=$(uci -q get network.wan.device)
+	[ -n "$dev" ] || dev="eth0"
+	printf '%s' "$dev"
+}
+
+read_bytes() {
+	awk -v dev="$1" '
+		{
+			line = $0
+			gsub(/^[ \t]+/, "", line)
+			split(line, a, ":")
+			if (a[1] == dev) {
+				n = split(a[2], f, " ")
+				print f[1], f[9]
+				exit
+			}
+		}
+	' /proc/net/dev
+}
+
+[ -e "$traffic_file" ] || : > "$traffic_file"
+
+while true; do
+	wan=$(resolve_wan)
+	set -- $(read_bytes "$wan")
+	if [ -n "$1" ] && [ -n "$2" ]; then
+		printf '%s %s %s\n' "$(date +%s)" "$1" "$2" >> "$traffic_file"
+		if [ "$(wc -l < "$traffic_file" 2>/dev/null | tr -d ' ')" -gt "$max_lines" ] 2>/dev/null; then
+			tail -n "$max_lines" "$traffic_file" > "$traffic_file.tmp" && mv -f "$traffic_file.tmp" "$traffic_file"
+		fi
+	fi
+	sleep 60
+done

@@ -1,0 +1,18 @@
+{
+	"admin/services/pocket2": {
+		"title": "Pocket2",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "pocket2/back"
+		}
+	},
+	"admin/services/pocket2/home": {
+		"title": "回到桌面",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "pocket2/home"
+		}
+	}
+}

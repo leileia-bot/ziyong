@@ -1,0 +1,184 @@
+{#
+ Pocket 2 —— 外壳。
+ 桌面（首页）不输出顶栏，也不输出 tab：靠服务端决定，不靠线上改 class。
+-#}
+{%
+	const P2M = '/luci-static/pocket2';
+	const authed = !!ctx.authsession;
+	// request_path 只是用户敲的地址：访问 /admin 时它是 ['admin']，
+	// 但 dispatch 可能已经落到 pocket2/home。两个都看，谁有第二段用谁。
+	const dp = ctx.request_path ?? [];
+	const dpath = (type(dispatched?.path) == 'array' && length(dispatched.path) > 1) ? dispatched.path : dp;
+
+	// 再看一眼真正渲染的视图名：/admin 会 dispatch 到 pocket2/home，
+	// 但 request_path 只有 ['admin']，光看路径会误判成内页。
+	const act = dispatched?.action ?? {};
+	const viewid = act.path ?? act.name ?? '';
+	const on_desk_view = type(viewid) == 'string' && substr(viewid, 0, 8) == 'pocket2/';
+	const is_desk = authed && (dpath[1] == 'pocket2' || (dpath[1] == 'services' && dpath[2] == 'pocket2') || on_desk_view);
+	const found = !!dispatched?.action?.type;
+	const page_title = !authed ? null : !found ? _('Not found') : (dispatched?.title ? striptags(_(dispatched.title)) : null);
+	const lang = entityencode(dispatcher.lang ?? 'en', true);
+
+	// 当前壁纸。登录页没有 JS，只能服务端渲染，不然换完壁纸登录页还是旧的。
+	// 先问 uci，读不到再落到 /etc/pocket2.wall（setwall 两条都写）。
+	const p2wall = (() => {
+		try { const w = uci.get('pocket2', 'wall', 'file'); if (w) return w; } catch (e) { }
+		try {
+			const fh = fs.open('/etc/pocket2.wall', 'r');
+			if (fh) {
+				const t = trim(fh.read('all') ?? '');
+				fh.close();
+				if (t) return t;
+			}
+		} catch (e) { }
+		return 'wallpaper.jpg';
+	})();
+
+	const p2wurl = (p2wall == 'wallpaper.jpg')
+		? P2M + '/wallpaper.jpg'
+		: P2M + '/wall/' + p2wall;
+
+	const parent = (() => {
+		if (is_desk) return null;
+		if (length(dpath) <= 2) return null;
+		const a = [];
+		for (let i = 0; i < length(dpath) - 1; i++) push(a, dpath[i]);
+		return join('/', a);
+	})();
+-%}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="cache-control" content="no-cache">
+<meta name="theme-color" content="#0a0816">
+<title>{{ page_title ? entityencode(page_title, true) + ' · ' : '' }}{{ entityencode('LuCI', true) }}</title>
+<link rel="stylesheet" href="/luci-static/pocket2/pocket.css?v=1.201">
+<style>.p2-wall{background-image:url("{{ p2wurl }}")}</style>
+{% if (authed): %}
+<script>
+(function () {
+	var p = location.pathname;
+	var seg = p.split('/');
+	var n = seg.length;
+	while (n > 0 && seg[n - 1] === '') n--;
+	var last = seg[n - 1] || '';
+
+	var land = last === 'luci' || last === 'admin' ||
+	           (last === 'overview' && (seg[n - 2] === 'status' || seg[n - 2] === 'pocket'));
+
+	if (!land) return;
+
+	/* 开发模式开着就别抢页面：调试时专门打开某个页，被跳走就什么都看不到。
+	   默认是开的，只有访问过 ?p2dev=0 才会记成 '0'，那时才照常送桌面。 */
+	try { if (localStorage.getItem('p2.dev') !== '0') return; } catch (e) { return; }
+
+	var r = document.referrer || '';
+	if (r && r.indexOf(location.origin) === 0) return;
+
+	location.replace(p.replace(/\/admin(\/.*)?$/, '') + '/admin/pocket2/home');
+})();
+</script>
+{% endif %}
+<script src="{{ resource }}/luci.js"></script>
+<script src="{{ entityencode(dispatcher.build_url('admin/translations', dispatcher.lang), true) }}"></script>
+<script src="{{ resource }}/cbi.js"></script>
+{%
+	/* luci.js 只定义了 LuCI 这个类，真正可用的 L 要靠页面里 new 出来。
+	   官方的做法是在 head 之后创建，而本主题的模板把 <body> 提前输出了，
+	   那段脚本会被塞进 <main> 里，位置靠后；主题自己的脚本又依赖 L。
+	   这里在 head 里先兜一个：已经有 L 就不动，没有才建。 */
+	const p2ubus = (() => {
+		try { return uci.get('luci', 'main', 'ubuspath') || '/ubus/'; } catch (e) { return '/ubus/'; }
+	})();
+-%}
+<script type="text/javascript">
+	if (!window.L) {
+		L = new LuCI({
+			media: "/luci-static/pocket2",
+			resource: {{ sprintf('%J', resource) }},
+			scriptname: {{ sprintf('%J', http.getenv('SCRIPT_NAME') ?? '') }},
+			pathinfo: {{ sprintf('%J', http.getenv('PATH_INFO') ?? '') }},
+			documentroot: {{ sprintf('%J', http.getenv('DOCUMENT_ROOT') ?? '') }},
+			requestpath: {{ sprintf('%J', ctx.request_path ?? []) }},
+			dispatchpath: {{ sprintf('%J', ctx.path ?? []) }},
+			ubuspath: {{ sprintf('%J', p2ubus) }},
+			sessionid: {{ sprintf('%J', ctx.authsession) }},
+			token: {{ sprintf('%J', ctx.authtoken) }},
+			pollinterval: 5,
+			apply_rollback: 90,
+			apply_holdoff: 4,
+			apply_timeout: 5,
+			apply_display: 1.5
+		});
+	}
+</script>
+{%
+	// 天气和快捷设置分成两个独立块：一个出错不能连累另一个。
+	let wxraw = null, wxj = null;
+
+	try { wxraw = fs.readfile('/tmp/p2-weather.json'); } catch (e) { }
+	if (wxraw) {
+		try { let a = json(wxraw); if (a && a.ok) wxj = a; } catch (e) { }
+	}
+
+	// 缓存文件不在（重启后 /tmp 会清）就现问一次，本地调用，很快
+	if (!wxj) {
+		try {
+			let o = fs.popen('ubus call luci.pocket2 weather 2>/dev/null').read('all');
+			if (o) { let b = json(o); if (b && b.ok) wxj = b; }
+		} catch (e) { }
+	}
+
+	if (wxj) print('<script>window.__p2wx = ' + sprintf('%J', wxj) + ';</script>');
+-%}
+{%
+	let qout = null, qj = null;
+	if (authed) {
+		try { qout = fs.popen('ubus call luci.pocket2 quick 2>/dev/null').read('all'); } catch (e) { }
+		if (qout) {
+			try { let c = json(qout); if (c && c.entries) qj = c; } catch (e) { }
+		}
+	}
+	if (qj) print('<script>window.__p2quick = ' + sprintf('%J', qj) + ';</script>');
+-%}
+</head>
+<body class="p2-body{{ is_desk ? ' p2-desk-on' : '' }}{{ authed ? '' : ' p2-anon' }}">
+{% if (!is_desk): %}
+<div class="p2-wall p2-wall--page" aria-hidden="true"></div>
+{% endif %}
+{% if (blank_page): %}
+<div id="indicators" hidden></div>
+<main id="maincontent" class="p2-main">
+{% else %}
+<a class="p2-skip" href="#maincontent">{{ entityencode(_('Skip to content'), true) }}</a>
+{% if (!is_desk): %}
+<header class="p2-bar">
+{% if (parent): %}
+	<a class="p2-ico" id="p2-back" href="{{ entityencode(dispatcher.build_url(parent), true) }}" aria-label="{{ entityencode(_('Back'), true) }}">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"/></svg>
+	</a>
+{% else %}
+{% if (authed): %}
+	<span class="p2-logo" aria-hidden="true">
+		<svg viewBox="0 0 32 32" width="26" height="26"><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#p2g)"/><path d="M9.5 11.5 16 21.5l6.5-10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="p2g" x1="0" y1="0" x2="32" y2="32"><stop offset="0" stop-color="#8b6cff"/><stop offset="1" stop-color="#4ea8ff"/></linearGradient></defs></svg>
+	</span>
+{% endif %}
+{% endif %}
+	<div class="p2-title">{{ entityencode(page_title ?? 'LuCI', true) }}</div>
+{% if (authed): %}
+	<button type="button" class="p2-ico" id="p2-refresh" aria-label="{{ entityencode(_('Refresh'), true) }}">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.7 4.2v4.1h-4.1"/></svg>
+	</button>
+	<button type="button" class="p2-ico" id="p2-menu" aria-label="{{ entityencode(_('All pages'), true) }}" aria-expanded="false">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+	</button>
+{% endif %}
+</header>
+{% endif %}
+<main id="maincontent" class="p2-main">
+{% if (!blank_page): %}<div id="indicators" aria-live="polite"></div>{% endif %}
+{% endif %}

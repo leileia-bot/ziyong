@@ -40,12 +40,9 @@ EXEMPT_KO = {
     'michael_mic.ko', 'qmi_helpers.ko', 'qrtr-mhi.ko', 'qrtr-smd.ko',
     'qrtr-tun.ko', 'qrtr.ko',
 }
-# 仅存在于内建层（=y，无独立 .ko）的 WCSS 远程处理器链：
-# 由 backports 侧 ath11k AHB 的 CPTCFG_QCOM_Q6V5_WCSS_SEC 带入，NO 变体摘掉 ath11k 后
-# 整链不再编进内核，modules.builtin 会少这几条，属预期差异而非缺件。
-EXEMPT_BUILTIN = {
-    'qcom_q6v5', 'qcom_q6v5_wcss_sec', 'qcom_pil_info', 'mdt_loader',
-}
+# 内建层不额外豁免：run 47388500672 的 NO 产物实测 modules.builtin 212 条与 YES 完全一致
+# （qcom_q6v5 / qcom_q6v5_wcss_sec / qcom_pil_info / mdt_loader 都在，来自 target 内核配置而非
+# ath11k backports），所以内建层可以保持双向严格，不给自己留后门。
 
 
 def read_baseline(fname):
@@ -107,7 +104,7 @@ def main():
     base_module = read_baseline('target_module.txt')
 
     ign_pkg = EXEMPT_PKGS if exempt else frozenset()
-    ign_builtin = (EXEMPT_BUILTIN | {k[:-3] if k.endswith('.ko') else k for k in EXEMPT_KO}) if exempt else frozenset()
+    ign_builtin = {k[:-3] if k.endswith('.ko') else k for k in EXEMPT_KO} if exempt else frozenset()
     ign_module = EXEMPT_KO if exempt else frozenset()
 
     if exempt:

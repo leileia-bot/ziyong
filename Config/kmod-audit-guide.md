@@ -58,15 +58,18 @@ kmod 依赖分两层，包级脚本看不到符号级边，必须分别兜：
 - `yes`（默认）：断言无线命根包 `kmod-mac80211 / kmod-cfg80211 / kmod-ath11k / kmod-ath11k-ahb` 必须在。
 - `no`：跳过整组无线命根断言（NoWiFi 变体不含无线栈）。
 
-NO 变体的三层豁免（都在 `kmod-verify-artifacts.py`）：
+NO 变体的两层豁免（都在 `kmod-verify-artifacts.py`，只覆盖包名层与独立层）：
 
 | 豁免表 | 内容 |
 |---|---|
 | `EXEMPT_PKGS` | 15 个 YES 独有的 kmod 包（ath / ath11k / mhi / qrtr / qmi / michael-mic / thermal） |
 | `EXEMPT_KO` | 14 个对应 `.ko` |
-| `EXEMPT_BUILTIN` | 4 个只服务 ath11k WCSS 的内建模块：`qcom_q6v5` / `qcom_q6v5_wcss_sec` / `qcom_pil_info` / `mdt_loader`（由 backports 的 `CPTCFG_QCOM_Q6V5_WCSS_SEC` 带入，摘掉 ath11k 后整链不再编入内核） |
 
-> 口径提醒：豁免只对「NO 预期不存在」的条目生效；若某条在 NO 产物里仍存在，它会以「多余」出现在 diff 里并阻断，说明豁免表写宽了，要回退。
+> 内建层**不豁免**：run 47388500672 的 NO 实测 `modules.builtin` 212 条与 YES 完全一致
+> （`qcom_q6v5` / `qcom_q6v5_wcss_sec` / `qcom_pil_info` / `mdt_loader` 都在，来自 target 内核配置而非
+> ath11k backports），所以这一层保持双向严格。
+>
+> 豁免语义为「双向忽略」：豁免项既不算缺失也不算多余，避免 NO 里因 defconfig 差异仍存在的件被误报成多余。
 
 ## 4. 数据流
 

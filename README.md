@@ -114,9 +114,6 @@ Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快�
 - 识别单层 `packages/`（`.apk` + `packages.adb` 同目录），兼容分层 `repo/{base,libs,luci,packages,kmods/<ver>}`。
 - **源 URL 必须直接指向索引文件** `file://<挂载点>/packages/packages.adb`；只写到目录会被 apk 按老规则探测 `APKINDEX.tar.gz`，认不到 `packages.adb`。
 - kmod 与固件同批产出，换固件后需重下；跨固件版本 vermagic 不匹配会 `invalid module format`。
-- **离线包实际构成**（以 `ax1800pro-wifi-yes-20261205-032820` 实测为准，约 10 MB）：`packages/` 下 499 个 apk = **484 个 kmod** + 15 个用户态包（base/libs/luci 等），外加 `packages.adb` 索引。
-  484 个 kmod 里 **79 个是 `=y`，已随固件装进镜像**，剩下的只以离线包形式提供；`=m` 编出来的独立 `.ko` 655 个，内建进内核（无独立 `.ko`）的 212 个。
-  这些数字随源码浮动，别当固定值背：以当轮 `Config/target_kmod.txt`（484）/ `target_module.txt`（655）/ `target_builtin.txt`（212）和产物 `kmod-*.zip` 条目数为准。
 
 ## 第三方源（dllkids）
 

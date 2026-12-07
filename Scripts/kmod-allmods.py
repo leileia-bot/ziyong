@@ -9,10 +9,6 @@
 
 - 已 =y 内建的保留不动；已 =m 的不动。
 - 源码 mk 里查不到定义的包跳过（避免写无效 Kconfig）。
-
-KMOD_EXPAND=1（扩充模式）：候选不再取自 target_kmod.txt，而是「源码 mk 定义的
-全部 kmod（当前 1397）− Config/kmod-cut-extra.txt 里板上无硬件的精确剔除名单」，
-其余一律写 =m 进离线包。无法满足内核/依赖开关的包由 defconfig 静默丢弃，属正常收敛。
 """
 import re, glob, os, sys
 
@@ -46,22 +42,12 @@ for g in MK_GLOBS.split(':'):
             if m:
                 defined.add('kmod-' + m.group(1))
 
-# --- 候选集 ---
-EXPAND = os.environ.get('KMOD_EXPAND', '0') == '1'
-if EXPAND:
-    cut = set()
-    for ln in open('../Config/kmod-cut-extra.txt', errors='ignore'):
-        ln = ln.strip()
-        if ln and not ln.startswith('#'):
-            cut.add(ln)
-    cand = sorted(defined - cut)
-    print(f'扩充模式：mk 定义 {len(defined)} 个 kmod，板上无硬件剔除 {len(cut)} 个，候选 {len(cand)} 个')
-else:
-    cand = []
-    for ln in open('../Config/target_kmod.txt', errors='ignore'):
-        ln = ln.strip()
-        if ln and not ln.startswith('#'):
-            cand.append(ln)
+# --- 候选校准表 ---
+cand = []
+for ln in open('../Config/target_kmod.txt', errors='ignore'):
+    ln = ln.strip()
+    if ln and not ln.startswith('#'):
+        cand.append(ln)
 
 # No 变体无线/总线族：不写 =m（No 碎片已显式 n，这里再拦一道）
 WIFI_KMOD = re.compile(

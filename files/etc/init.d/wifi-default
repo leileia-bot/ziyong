@@ -1,9 +1,7 @@
 #!/bin/sh /etc/rc.common
 # wifi-default —— 首启/恢复出厂无线落参兜底（独立 procd 服务，START=98 晚于 network/done）。
 # 等两个 AP 接口 up 后写国内默认值，仅一次；标记在 overlay，重启不重复写。
-# 口径：5G US/ch36/HE80，2.4G US/ch1/HE20；双频同名 SSID ✈；不设 txpower，走驱动默认。
-# 为什么不是 CN：CN 法规把 5G 钳在 23dBm、2.4G 钳在 20dBm，实测偏弱；US 域按 regdb 上限放行。
-# 实际功率以 iw dev <if> info 为准（最终仍受 regdb 与板级 BDF 约束）。
+# 口径：5G CN/ch36/HE80，2.4G CN/ch1/HE20；双频同名 SSID ✈；不设 txpower，走驱动默认。
 START=98
 STOP=10
 
@@ -27,12 +25,12 @@ boot() {
         for radio in radio0 radio1; do
             band=$(uci -q get wireless.${radio}.band)
             if [ "$band" = "5g" ]; then
-                uci set wireless.${radio}.country='US'
+                uci set wireless.${radio}.country='CN'
                 uci set wireless.${radio}.channel='36'
                 uci set wireless.${radio}.htmode='HE80'
                 uci set wireless.${radio}.disabled='0'
             elif [ "$band" = "2g" ]; then
-                uci set wireless.${radio}.country='US'
+                uci set wireless.${radio}.country='CN'
                 uci set wireless.${radio}.channel='1'
                 uci set wireless.${radio}.htmode='HE20'
                 uci set wireless.${radio}.disabled='0'

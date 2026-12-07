@@ -18,10 +18,6 @@ kmod-verify-artifacts.py — 编译产物实测清单三表强校验（CI 阻断
   KMOD_WIFI   yes / no；no 变体豁免 YES 独有的无线族包与 .ko
 
 口径：基准为 YES/NO 并集；NO 变体先把无线族从期望基准中剔除再双向比对。
-
-扩充模式（KMOD_EXPAND=1）配套的两个开关：
-  KMOD_ADVISORY=1       差分只打印不阻断（基准尚未回填时用，exit 0）
-  KMOD_WRITE_BASELINE=目录  把本轮实测三表写到该目录（供回填 Config/ 用）
 """
 import os, re, sys, glob
 
@@ -30,8 +26,6 @@ OUT = os.environ.get('KMOD_OUT', 'upload/kmoddeps')
 CONF_DIR = os.environ.get('KMOD_DIR', 'Config')
 WIFI_MODE = os.environ.get('KMOD_WIFI', 'yes')
 ONLY = os.environ.get('KMOD_ONLY', 'all')  # all / pkg
-ADVISORY = os.environ.get('KMOD_ADVISORY', '0') == '1'
-WRITE_BASELINE = os.environ.get('KMOD_WRITE_BASELINE', '')
 
 # NO 变体豁免：YES 独有的无线 / MHI / qrtr / qmi / michael-mic / thermal 族
 EXEMPT_PKGS = {
@@ -150,31 +144,8 @@ def main():
     else:
         print('KMOD_ONLY=pkg：跳过内建 / 独立产物层（落表阶段再全量对账）。')
 
-    if WRITE_BASELINE:
-        os.makedirs(WRITE_BASELINE, exist_ok=True)
-        head = {
-            'target_kmod.txt': '# 目标 kmod 包名基准表（包名层强校验 + allmods 展开源）— 扩充模式实测回填\n# 口径：一行一个 OpenWrt 包名（kmod-xxx）；YES/NO 并集。\n',
-            'target_builtin.txt': '# 内建模块基准表（=y，编进内核，无独立 .ko）— 扩充模式实测回填\n# 口径：一行一个内核模块名（去 .ko 后缀）；YES/NO 一致。\n',
-            'target_module.txt': '# 独立模块基准表（=m，生成独立 .ko 进离线包）— 扩充模式实测回填\n# 口径：一行一个 .ko 文件名（含后缀）；YES/NO 并集，与 builtin 集零重叠。\n',
-        }
-        dump = {
-            'target_kmod.txt': cur_pkg,
-            'target_builtin.txt': cur_builtin if ONLY != 'pkg' else set(),
-            'target_module.txt': cur_module if ONLY != 'pkg' else set(),
-        }
-        for name, items in dump.items():
-            if not items:
-                continue
-            with open(os.path.join(WRITE_BASELINE, name), 'w') as f:
-                f.write(head[name])
-                f.write('\n'.join(sorted(items)) + '\n')
-            print(f'已写出基准候选 {name}: {len(items)} 条')
-
     if failures:
         print(f'\n校验失败: 共 {len(failures)} 处不一致')
-        if ADVISORY:
-            print('KMOD_ADVISORY=1：扩充模式，不阻断。')
-            sys.exit(0)
         sys.exit(1)
 
     print('\n校验通过：产物清单与已回填基准全部一致（豁免层已跳过）。')

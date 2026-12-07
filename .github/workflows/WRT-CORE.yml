@@ -235,11 +235,17 @@ jobs:
             sed -i -E 's/^CONFIG_PACKAGE_(kmod-ebtables[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
             sed -i -E 's/^CONFIG_PACKAGE_(kmod-aic8800[A-Za-z0-9._-]*|aic8800-[A-Za-z0-9._-]*-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
             sed -i -E 's/^CONFIG_PACKAGE_('"${NIC_RE}"')[A-Za-z0-9._-]*=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
-            sed -i -E 's/^CONFIG_PACKAGE_(kmod-iio[A-Za-z0-9._-]*|kmod-industrialio[A-Za-z0-9._-]*|kmod-input-adc-keys|kmod-usb-hid-mcp2221)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
-            sed -i -E 's/^CONFIG_PACKAGE_(kmod-(rtw|rtl)[0-9][A-Za-z0-9._-]*|rtl[0-9][A-Za-z0-9._-]*-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
-            sed -i -E 's/^CONFIG_PACKAGE_(kmod-(rt2800|rt2x00|rt61|rt73)[A-Za-z0-9._-]*|rt61-pci-firmware|rt73-usb-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            # 扩充模式：iio / rtl·rtw / rt2800 族都可能是 USB 外设（传感器、USB 无线网卡），
+            # 不按"板上没焊"处理，保留在离线包里；严格模式仍然压掉。
+            if [ "$WRT_KMOD_EXPAND" != "true" ]; then
+              sed -i -E 's/^CONFIG_PACKAGE_(kmod-iio[A-Za-z0-9._-]*|kmod-industrialio[A-Za-z0-9._-]*|kmod-input-adc-keys|kmod-usb-hid-mcp2221)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+              sed -i -E 's/^CONFIG_PACKAGE_(kmod-(rtw|rtl)[0-9][A-Za-z0-9._-]*|rtl[0-9][A-Za-z0-9._-]*-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+              sed -i -E 's/^CONFIG_PACKAGE_(kmod-(rt2800|rt2x00|rt61|rt73)[A-Za-z0-9._-]*|rt61-pci-firmware|rt73-usb-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            fi
             sed -i -E 's/^CONFIG_PACKAGE_(kmod-dahdi[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
-            sed -i -E 's/^CONFIG_PACKAGE_(kmod-tpm-[A-Za-z0-9._-]+)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            if [ "$WRT_KMOD_EXPAND" != "true" ]; then
+              sed -i -E 's/^CONFIG_PACKAGE_(kmod-tpm-[A-Za-z0-9._-]+)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            fi
             sed -i -E 's/^CONFIG_PACKAGE_(kmod-pse[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
             sed -i -E 's/^CONFIG_PACKAGE_(kmod-team[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
             sed -i -E 's/^CONFIG_PACKAGE_(kmod-openvswitch[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config

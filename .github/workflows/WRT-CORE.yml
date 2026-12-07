@@ -33,6 +33,11 @@ on:
         required: false
         type: boolean
         default: false
+      WRT_KMOD_EXPAND:
+        description: '扩充模式：候选 kmod 取「mk 全集 − 板上无硬件剔除」，其余全部 =m 进离线包'
+        required: false
+        type: boolean
+        default: false
 
 env:
   WRT_CONFIG: ${{ inputs.WRT_CONFIG }}
@@ -41,6 +46,7 @@ env:
   WRT_SOURCE: ${{ inputs.WRT_SOURCE }}
   WRT_PACKAGE: ${{ inputs.WRT_PACKAGE }}
   WRT_TEST: ${{ inputs.WRT_TEST }}
+  WRT_KMOD_EXPAND: ${{ inputs.WRT_KMOD_EXPAND }}
   # WRT_DATE 由 Prepare Host 步骤按北京时间导出（YYYYMMDD-HHMMSS），用于 Release tag / 产物文件名
 
 permissions: write-all
@@ -246,23 +252,24 @@ jobs:
 
           apply_blacklist
           cut_extra
-          trim_uncommon
+          [ "$WRT_KMOD_EXPAND" = "true" ] || trim_uncommon
           make defconfig -j$(nproc)
           apply_blacklist
           cut_extra
 
           # 全量可选 kmod 编成 =m 独立模块进离线包（内建 =y 不动；剔除族仍由上面黑名单压制）
           KMOD_WIFI="$WIFI_MODE" \
+          KMOD_EXPAND="$([ "$WRT_KMOD_EXPAND" = "true" ] && echo 1 || echo 0)" \
             python3 "${{ github.workspace }}/Scripts/kmod-allmods.py"
           make defconfig -j$(nproc)
           apply_blacklist
           cut_extra
-          trim_uncommon
+          [ "$WRT_KMOD_EXPAND" = "true" ] || trim_uncommon
           make defconfig -j$(nproc)
           # 末次 defconfig 后再重压一轮：syncconfig 可能把被剔除/被依赖项拉回，最后一次压制兜底
           apply_blacklist
           cut_extra
-          trim_uncommon
+          [ "$WRT_KMOD_EXPAND" = "true" ] || trim_uncommon
 
           if [ "$WIFI_MODE" != "no" ]; then
             # YES 变体：无线提供者必须内建 =y（defconfig 可能把可选提供者置 =m；压回内建，避免固件缺 wpa_supplicant/hostapd）
@@ -341,6 +348,7 @@ jobs:
 
           # 包名层早阻断：闭环后 .config 选中 kmod 与基准表双向差分，不符 exit 1
           KMOD_CFG=.config KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" KMOD_ONLY=pkg \
+          KMOD_ADVISORY="$([ "$WRT_KMOD_EXPAND" = "true" ] && echo 1 || echo 0)" \
             python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
 
           # 显式钉选包早阻断：碎片里 =y 的包必须在 .config 里仍是 =y
@@ -385,7 +393,10 @@ jobs:
           set -o pipefail
           START=$(date +%s)
           # 5 小时 40 分护栏：到点由 timeout 杀 make，走进失败分支把日志落盘
-          if timeout 20400 make -j$(nproc) 2>&1 | tee /tmp/compile.log; then
+          IGN_ARG=""
+          [ "$WRT_KMOD_EXPAND" = "true" ] && IGN_ARG="IGNORE_ERRORS=m"
+          echo "编译参数：${IGN_ARG:-<无>}"
+          if timeout 20400 make -j$(nproc) $IGN_ARG 2>&1 | tee /tmp/compile.log; then
             echo "编译成功，用时 $(( $(date +%s) - START ))s"
           else
             echo "::error::并行编译失败（不回落 -j1 重编）"
@@ -601,7 +612,17 @@ jobs:
 
           # 三表强校验：产物实测清单（.config / modules.builtin / ko.list）vs 基准表，不符 exit 1 阻断
           KMOD_CFG=.config KMOD_OUT="$OUT" KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" \
+          KMOD_ADVISORY="$([ "$WRT_KMOD_EXPAND" = "true" ] && echo 1 || echo 0)" \
+          KMOD_WRITE_BASELINE="$([ "$WRT_KMOD_EXPAND" = "true" ] && echo ${{ github.workspace }}/Config-new)" \
             python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
+
+      - name: 上传候选基准表（扩充模式）
+        if: ${{ !inputs.WRT_TEST && inputs.WRT_KMOD_EXPAND }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-new-${{ github.run_id }}-${{ env.WRT_CONFIG }}
+          path: ./Config-new/
+          retention-days: 30
 
       - name: 上传 kmod 依赖表
         if: ${{ !inputs.WRT_TEST }}

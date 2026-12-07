@@ -14,6 +14,11 @@ on:
         type: boolean
         required: false
         default: false
+      KMOD_EXPAND:
+        description: '扩充模式：全量 kmod（去掉板上无硬件）进离线包'
+        type: boolean
+        required: false
+        default: false
   # 每月 1 号 00:00 UTC（北京 08:00）自动编译一次，yes/no 两变体并行
   schedule:
     - cron: '0 0 1 * *'
@@ -41,3 +46,4 @@ jobs:
       WRT_SOURCE: ${{ matrix.SOURCE }}
       WRT_PACKAGE: ${{ inputs.PACKAGE }}
       WRT_TEST: ${{ inputs.TEST || false }}
+      WRT_KMOD_EXPAND: ${{ inputs.KMOD_EXPAND || false }}

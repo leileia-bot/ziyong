@@ -297,7 +297,7 @@ jobs:
             cut_extra
             echo "==== 未落地诊断（为什么这些候选没进 .config）===="
             KMOD_CFG=.config KMOD_CUT=../Config/kmod-cut-extra.txt \
-              python3 "${{ github.workspace }}/Scripts/kmod-missing-reason.py" --top 15 || true
+              python3 "${{ github.workspace }}/Scripts/kmod-missing-reason.py" --top 15 --dump || true
             echo "扩充模式收口：kmod 内建 $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config) / 独立 $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
           fi
 

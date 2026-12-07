@@ -103,6 +103,12 @@ for pkg in missing:
 print(f'候选 {len(cand)}，已落地 {len(cand & sel)}，未落地 {len(missing)}')
 for k, v in buckets.most_common():
     print(f'  {k:<18} {v:>4}   例: {samples.get(k, "")}')
+if '--dump' in sys.argv:
+    print('MISS-BEGIN')
+    for pkg in missing:
+        print(f'MISS|{pkg}|{deps.get(pkg, "")}')
+    print('MISS-END')
+
 print('\n阻断最多依赖包 TOP:')
 for name, n in dep_hits.most_common(TOPN):
     flag = '（已被 cut/blacklist 剔除）' if name in cut else ''

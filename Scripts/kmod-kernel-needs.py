@@ -95,7 +95,10 @@ if os.path.exists(CFG):
         if m:
             have[m.group(1)] = m.group(2)
 
-todo = sorted(s for s in want if have.get(s) not in ('y', 'm'))
+# Rust 内核符号一律不自动开：要 rustc + 内核 rust 支持，工具链成本与收益不成比例
+SKIP = re.compile(r'^KERNEL_RUST')
+todo = sorted(s for s in want
+              if have.get(s) not in ('y', 'm') and not SKIP.match(s))
 
 print(f'候选 {len(cand)} 个，已落地 {len(cand & selected)} 个，未落地 {len(missing)} 个')
 print(f'未落地包里带 KERNEL_ 正向条件的：{sum(1 for p in missing if p in needs)} 个')

@@ -271,6 +271,27 @@ jobs:
           cut_extra
           [ "$WRT_KMOD_EXPAND" = "true" ] || trim_uncommon
 
+          if [ "$WRT_KMOD_EXPAND" = "true" ]; then
+            echo "==== 扩充模式：内核开关补全迭代（未落地 kmod 的 @KERNEL_ 条件）===="
+            for round in 1 2 3 4; do
+              KN_OUT=$(KMOD_CFG=.config KMOD_CUT=../Config/kmod-cut-extra.txt \
+                python3 "${{ github.workspace }}/Scripts/kmod-kernel-needs.py" --apply)
+              echo "$KN_OUT" | grep -E '候选|未落地|待补内核符号|已写入|无需补全' || true
+              echo "$KN_OUT" | grep -q '无需补全' && { echo "round $round: 已收敛"; break; }
+              make defconfig -j$(nproc) >/dev/null 2>&1
+              apply_blacklist
+              cut_extra
+              echo "round $round: kmod 落地 $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=[ym]' .config)"
+            done
+            # 内核开关打开后，把候选按 =m 再落一遍（本轮 defconfig 可能重排过）
+            KMOD_WIFI="$WIFI_MODE" KMOD_EXPAND=1 \
+              python3 "${{ github.workspace }}/Scripts/kmod-allmods.py"
+            make defconfig -j$(nproc) >/dev/null 2>&1
+            apply_blacklist
+            cut_extra
+            echo "扩充模式收口：kmod 内建 $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config) / 独立 $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
+          fi
+
           if [ "$WIFI_MODE" != "no" ]; then
             # YES 变体：无线提供者必须内建 =y（defconfig 可能把可选提供者置 =m；压回内建，避免固件缺 wpa_supplicant/hostapd）
             sed -i 's/^CONFIG_PACKAGE_wpad-openssl=m$/CONFIG_PACKAGE_wpad-openssl=y/' .config
